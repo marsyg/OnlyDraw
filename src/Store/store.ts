@@ -8,6 +8,8 @@ import {
 import { boundType } from '@/lib/utils/boundsUtility/getBounds';
 import type * as Y from 'yjs';
 import { create } from 'zustand';
+import type { PenPreset } from '@/lib/ink/presets';
+import type { StabilizerLevel } from '@/lib/ink/oneEuroFilter';
 
 type CurrentTool = {
   action: actionType;
@@ -64,12 +66,18 @@ export type AppState = {
   textAlign: 'left' | 'center' | 'right';
   camera: Camera;
   arrowRouting: 'straight' | 'curved' | 'angled';
+  penPreset: PenPreset;
+  stabilizerLevel: StabilizerLevel;
+  showWritingGuides: boolean;
   clipboard: Record<string, unknown> | Record<string, unknown>[] | null;
   agentState: AgentState;
   //actions
   setAgentState: (state: Partial<AgentState>) => void;
   cancelAgent: () => void;
   setArrowRouting: (routing: 'straight' | 'curved' | 'angled') => void;
+  setPenPreset: (preset: PenPreset) => void;
+  setStabilizerLevel: (level: StabilizerLevel) => void;
+  setShowWritingGuides: (show: boolean) => void;
   setFontSize: (v: number) => void;
   setFontFamily: (v: string) => void;
   setTextAlign: (v: 'left' | 'center' | 'right') => void;
@@ -178,10 +186,16 @@ export const useAppStore = create<AppState>((set, get) => ({
   fontFamily: 'sans-serif',
   textAlign: 'left',
   arrowRouting: 'straight',
+  penPreset: 'pen',
+  stabilizerLevel: 'medium',
+  showWritingGuides: false,
   camera: { x: 0, y: 0, scale: 1 },
   clipboard: null,
 
   setArrowRouting: (routing) => set({ arrowRouting: routing }),
+  setPenPreset: (penPreset) => set({ penPreset }),
+  setStabilizerLevel: (stabilizerLevel) => set({ stabilizerLevel }),
+  setShowWritingGuides: (showWritingGuides) => set({ showWritingGuides }),
   setFontSize: (v) => set({ fontSize: v }),
   setFontFamily: (v) => set({ fontFamily: v }),
   setTextAlign: (v) => set({ textAlign: v }),

@@ -21,6 +21,14 @@ import canvasDoc, { LOCAL_ORIGIN, UndoManager } from '@/Store/yjs-store';
 import { useAppStore } from '@/Store/store';
 import { createTextElement } from '@/lib/createTextElement';
 import { constrainBoxDraft, constrainLineDraft, getTapDraft } from '@/lib/drawConstraints';
+import {
+  OneEuroFilter2D,
+  shouldAcceptStrokePoint,
+  simplifyStrokeRDP,
+  smoothCornerPreserving,
+  type StabilizerLevel,
+} from '@/lib/ink/oneEuroFilter';
+import type { PenPreset } from '@/lib/ink/presets';
 
 const getPointerPressure = (e: {
   pointerType?: string;
@@ -60,6 +68,8 @@ interface UseCanvasPointerEventsProps {
   fontFamily?: string;
   textAlign?: 'left' | 'center' | 'right';
   arrowRouting?: 'straight' | 'curved' | 'angled';
+  penPreset?: PenPreset;
+  stabilizerLevel?: StabilizerLevel;
   isTouchDevice: boolean;
   editingTextElementRef: React.MutableRefObject<EditingTextState | null>;
   finishEditingTextRef: React.MutableRefObject<() => void>;
@@ -102,6 +112,8 @@ export function useCanvasPointerEvents({
   fontFamily,
   textAlign,
   arrowRouting,
+  penPreset = 'pen',
+  stabilizerLevel = 'medium',
   isTouchDevice,
   editingTextElementRef,
   finishEditingTextRef,
@@ -125,7 +137,12 @@ export function useCanvasPointerEvents({
   const [isDrawing, setIsDrawing] = useState(false);
   const [resizeHandle, setResizeHandle] = useState<string | null>(null);
   const [GlobalPointerPosition, setGlobalPointerPosition] = useState<[number, number] | null>(null);
-  const [freehandPoint, setFreehandPoint] = useState<PointsFreeHand[] | null>(null);
+  const freehandPointsRef = useRef<PointsFreeHand[]>([]);
+  const freehandBoundsRef = useRef<{ minX: number; minY: number; maxX: number; maxY: number } | null>(null);
+  const activeFreehandElRef = useRef<Y.Map<unknown> | null>(null);
+  const isDrawingRef = useRef<boolean>(false);
+  const oneEuroFilterRef = useRef<OneEuroFilter2D>(new OneEuroFilter2D());
+  const lastPointerClientRef = useRef<{ clientX: number; clientY: number } | null>(null);
 
   // Pan state
   const isPanningRef = useRef<boolean>(false);
@@ -321,9 +338,10 @@ export function useCanvasPointerEvents({
       }
 
       const [x, y] = getPointerCoordinates(e);
+      if ('clientX' in e && typeof e.clientX === 'number') {
+        lastPointerClientRef.current = { clientX: e.clientX, clientY: e.clientY };
+      }
       const initialPoint: point = [x, y];
-
-      setFreehandPoint([[initialPoint[0], initialPoint[1], getPointerPressure(e)] as PointsFreeHand]);
 
       if (currentTool.action === actionType.Selecting) {
         const singleTarget = (selectedElementIds.length === 1 ? yElement.get(selectedElementIds[0]) : null) || selectedYElement;
@@ -599,11 +617,33 @@ export function useCanvasPointerEvents({
         }
 
         const startPoint: point = [initialPoint[0], initialPoint[1]];
+        const isFreehandTool = currentTool.elementType === elementType.Freehand;
+        const initialPressure = getPointerPressure(e);
+        if (isFreehandTool) {
+          oneEuroFilterRef.current.reset();
+          const rect = canvas.getBoundingClientRect();
+          const sx = ('clientX' in e ? e.clientX : rect.left) - rect.left;
+          const sy = ('clientY' in e ? e.clientY : rect.top) - rect.top;
+          oneEuroFilterRef.current.filter(
+            sx,
+            sy,
+            'timeStamp' in e && e.timeStamp ? e.timeStamp : performance.now(),
+            stabilizerLevel
+          );
+          freehandPointsRef.current = [[startPoint[0], startPoint[1], initialPressure]];
+          freehandBoundsRef.current = {
+            minX: startPoint[0],
+            minY: startPoint[1],
+            maxX: startPoint[0],
+            maxY: startPoint[1],
+          };
+        }
+
         const element = handleDrawElement({
           action: currentTool.action,
           element: currentTool.elementType,
           startPoint,
-          endPoint: [startPoint[0] + 1, startPoint[1] + 1],
+          endPoint: isFreehandTool ? startPoint : [startPoint[0] + 1, startPoint[1] + 1],
           options: {
             strokeColor: strokeColor || '#000000',
             strokeWidth: strokeWidth ?? 2,
@@ -618,9 +658,11 @@ export function useCanvasPointerEvents({
             startBinding: arrowStartBindingRef.current,
             endBinding: null,
             routing: isArrowTool ? arrowRouting : undefined,
+            penPreset: isFreehandTool ? penPreset : undefined,
+            isStrokeComplete: isFreehandTool ? false : undefined,
           },
           stroke: {
-            points: [[startPoint[0], startPoint[1], getPointerPressure(e)]],
+            points: [[0, 0, initialPressure]],
           },
         });
 
@@ -638,6 +680,10 @@ export function useCanvasPointerEvents({
           }, LOCAL_ORIGIN);
 
           if (createdYEl) {
+            if (isFreehandTool) {
+              activeFreehandElRef.current = createdYEl;
+            }
+            isDrawingRef.current = true;
             setYElement(createdYEl);
             setSelectedElementId(element.id);
             setIsDrawing(true);
@@ -677,6 +723,8 @@ export function useCanvasPointerEvents({
       fontFamily,
       textAlign,
       arrowRouting,
+      penPreset,
+      stabilizerLevel,
       doc,
       yElement,
       order,
@@ -711,6 +759,9 @@ export function useCanvasPointerEvents({
       }
 
       const [x, y] = getPointerCoordinates(e);
+      if ('clientX' in e && typeof e.clientX === 'number') {
+        lastPointerClientRef.current = { clientX: e.clientX, clientY: e.clientY };
+      }
 
       if (isCurvingArrowRef.current) {
         const targetEl = isCurvingArrowRef.current.el;
@@ -792,7 +843,7 @@ export function useCanvasPointerEvents({
 
       const pt: point = [x, y];
       const now = Date.now();
-      if (now - lastMoveTimeRef.current < MOVE_THROTTLE_MS && !isDrawing && !isDragging && !isResizing) {
+      if (now - lastMoveTimeRef.current < MOVE_THROTTLE_MS && !isDrawing && !isDrawingRef.current && !isDragging && !isResizing) {
         return;
       }
       lastMoveTimeRef.current = now;
@@ -903,43 +954,113 @@ export function useCanvasPointerEvents({
         }
       }
 
-      if (!isDrawing && !isDragging && !isResizing) return;
+      if (!isDrawing && !isDrawingRef.current && !isDragging && !isResizing) return;
 
       if (currentTool.action === actionType.Drawing) {
-        if (!selectedYElement) return;
+        const activeDrawEl = activeFreehandElRef.current || selectedYElement;
+        if (!activeDrawEl) return;
 
-        const elementJSON = selectedYElement.toJSON() as unknown as Record<string, unknown>;
-        const type = selectedYElement.get('type') as unknown as elementType;
+        const elementJSON = activeDrawEl.toJSON() as unknown as Record<string, unknown>;
+        const type = activeDrawEl.get('type') as unknown as elementType;
 
-        if (type === elementType.Freehand && freehandPoint) {
-          const newAbsPoints: PointsFreeHand[] = [...freehandPoint, [x, y, getPointerPressure(e)] as PointsFreeHand];
-          setFreehandPoint(newAbsPoints);
+        if (type === elementType.Freehand && freehandPointsRef.current.length > 0) {
+          const canvas = canvasRef.current;
+          const rect = canvas?.getBoundingClientRect();
+          const cam = cameraRef.current;
+          const minWorldDist = 1.5 / Math.max(0.1, cam.scale);
 
-          const xs = newAbsPoints.map(([px]) => px);
-          const ys = newAbsPoints.map(([, py]) => py);
-          const minX = Math.min(...xs);
-          const minY = Math.min(...ys);
-          const maxX = Math.max(...xs);
-          const maxY = Math.max(...ys);
+          const nativeEvt = (e as unknown as { nativeEvent?: PointerEvent }).nativeEvent;
+          const coalesced =
+            nativeEvt && typeof nativeEvt.getCoalescedEvents === 'function'
+              ? nativeEvt.getCoalescedEvents()
+              : null;
+          const samples: Array<{
+            clientX: number;
+            clientY: number;
+            timeStamp?: number;
+            pointerType?: string;
+            pressure?: number;
+          }> = coalesced && coalesced.length > 0 ? coalesced : [e];
 
-          const relPoints = newAbsPoints.map(([px, py, pressure]) => [px - minX, py - minY, pressure] as PointsFreeHand);
+          const addedPoints: PointsFreeHand[] = [];
+          for (let i = 0; i < samples.length; i++) {
+            const sample = samples[i];
+            if (typeof sample.clientX !== 'number' || typeof sample.clientY !== 'number') continue;
 
-          const updatedElement = {
-            ...elementJSON,
-            x: minX,
-            y: minY,
-            width: maxX - minX,
-            height: maxY - minY,
-            stroke: { points: relPoints },
-          } as unknown as OnlyDrawElement;
+            const screenX = rect ? sample.clientX - rect.left : sample.clientX;
+            const screenY = rect ? sample.clientY - rect.top : sample.clientY;
+            const [filteredSX, filteredSY] = oneEuroFilterRef.current.filter(
+              screenX,
+              screenY,
+              sample.timeStamp || performance.now(),
+              stabilizerLevel
+            );
+            const wx = (filteredSX - cam.x) / cam.scale;
+            const wy = (filteredSY - cam.y) / cam.scale;
+            const lastPt = freehandPointsRef.current[freehandPointsRef.current.length - 1];
+            if (shouldAcceptStrokePoint(lastPt, wx, wy, minWorldDist)) {
+              const ptTuple: PointsFreeHand = [wx, wy, getPointerPressure(sample)];
+              freehandPointsRef.current.push(ptTuple);
+              addedPoints.push(ptTuple);
+            }
+          }
+
+          if (addedPoints.length === 0) return;
+
+          const prevBounds = freehandBoundsRef.current || {
+            minX: freehandPointsRef.current[0][0],
+            minY: freehandPointsRef.current[0][1],
+            maxX: freehandPointsRef.current[0][0],
+            maxY: freehandPointsRef.current[0][1],
+          };
+          let minX = prevBounds.minX;
+          let minY = prevBounds.minY;
+          let maxX = prevBounds.maxX;
+          let maxY = prevBounds.maxY;
+
+          for (let i = 0; i < addedPoints.length; i++) {
+            const [px, py] = addedPoints[i];
+            if (px < minX) minX = px;
+            if (py < minY) minY = py;
+            if (px > maxX) maxX = px;
+            if (py > maxY) maxY = py;
+          }
+
+          const originShifted = minX < prevBounds.minX || minY < prevBounds.minY;
+          freehandBoundsRef.current = { minX, minY, maxX, maxY };
 
           doc.transact(() => {
-            yUtils.updateYElement(updatedElement, selectedYElement);
+            activeDrawEl.set('width', maxX - minX);
+            activeDrawEl.set('height', maxY - minY);
+
+            const existingPoints = activeDrawEl.get('points') as Y.Array<Y.Map<number>> | undefined;
+            if (!originShifted && existingPoints) {
+              const newMaps = addedPoints.map(([px, py, pressure]) => {
+                const pm = new Y.Map<number>();
+                pm.set('x', px - minX);
+                pm.set('y', py - minY);
+                pm.set('pressure', pressure);
+                return pm;
+              });
+              existingPoints.push(newMaps);
+            } else {
+              activeDrawEl.set('x', minX);
+              activeDrawEl.set('y', minY);
+              const rebuilt = new canvasDoc.Y.Array<Y.Map<number>>();
+              freehandPointsRef.current.forEach(([px, py, pressure]) => {
+                const pm = new Y.Map<number>();
+                pm.set('x', px - minX);
+                pm.set('y', py - minY);
+                pm.set('pressure', pressure);
+                rebuilt.push([pm]);
+              });
+              activeDrawEl.set('points', rebuilt);
+            }
           }, LOCAL_ORIGIN);
 
           scheduleRender();
         } else if (type === elementType.Arrow || type === elementType.ArrowTwoWay) {
-          const arrowId = selectedYElement.get('id') as string;
+          const arrowId = activeDrawEl.get('id') as string;
           const snap = e.shiftKey ? null : findNearestSnapTarget([x, y], yElement, arrowId);
           let endX = x;
           let endY = y;
@@ -954,8 +1075,8 @@ export function useCanvasPointerEvents({
           }
 
           const startPoint: point = drawingStartRef.current || ([
-            Number(selectedYElement.get('x')),
-            Number(selectedYElement.get('y')),
+            Number(activeDrawEl.get('x')),
+            Number(activeDrawEl.get('y')),
           ] as point);
           const lineDraft = constrainLineDraft(startPoint, [endX, endY], e.shiftKey);
           const updatedElement = {
@@ -968,7 +1089,7 @@ export function useCanvasPointerEvents({
             startBinding: arrowStartBindingRef.current,
           } as unknown as OnlyDrawElement;
           doc.transact(() => {
-            yUtils.updateYElement(updatedElement, selectedYElement);
+            yUtils.updateYElement(updatedElement, activeDrawEl);
           }, LOCAL_ORIGIN);
           scheduleRender();
         } else {
@@ -985,7 +1106,7 @@ export function useCanvasPointerEvents({
             height: boxDraft.height,
           } as unknown as OnlyDrawElement;
           doc.transact(() => {
-            yUtils.updateYElement(updatedElement, selectedYElement);
+            yUtils.updateYElement(updatedElement, activeDrawEl);
           }, LOCAL_ORIGIN);
           scheduleRender();
         }
@@ -1161,7 +1282,8 @@ export function useCanvasPointerEvents({
       setYElement,
       setIsDragging,
       isDrawing,
-      freehandPoint,
+      stabilizerLevel,
+      canvasRef,
       doc,
       scheduleRender,
       GlobalPointerPosition,
@@ -1247,29 +1369,76 @@ export function useCanvasPointerEvents({
         return;
       }
 
-      if (isDrawing) {
+      if (isDrawing || isDrawingRef.current) {
         activeSnapTargetRef.current = null;
-        if (selectedYElement) {
-          const type = selectedYElement.get('type') as unknown as elementType;
-          const width = Number(selectedYElement.get('width'));
-          const height = Number(selectedYElement.get('height'));
-          if (Math.hypot(width, height) < 6) {
-            const anchor: point = drawingStartRef.current || ([
-              Number(selectedYElement.get('x')),
-              Number(selectedYElement.get('y')),
-            ] as point);
-            const draft = getTapDraft(type, anchor);
-            if (draft) {
-              doc.transact(() => {
-                selectedYElement.set('x', draft.x);
-                selectedYElement.set('y', draft.y);
-                selectedYElement.set('width', draft.width);
-                selectedYElement.set('height', draft.height);
-              }, LOCAL_ORIGIN);
-              scheduleRender();
+        const finishedEl = activeFreehandElRef.current || selectedYElement;
+        if (finishedEl) {
+          const type = finishedEl.get('type') as unknown as elementType;
+          if (type === elementType.Freehand && freehandPointsRef.current.length > 0) {
+            const rawPts = freehandPointsRef.current;
+            const camScale = Math.max(0.1, cameraRef.current?.scale || 1);
+            const smoothed =
+              stabilizerLevel !== 'off' && rawPts.length >= 4
+                ? smoothCornerPreserving(rawPts, 1, 42)
+                : rawPts;
+            const finalized =
+              smoothed.length > 3
+                ? simplifyStrokeRDP(smoothed, 0.35 / camScale)
+                : smoothed;
+
+            let minX = Infinity;
+            let minY = Infinity;
+            let maxX = -Infinity;
+            let maxY = -Infinity;
+            for (let i = 0; i < finalized.length; i++) {
+              const [px, py] = finalized[i];
+              if (px < minX) minX = px;
+              if (py < minY) minY = py;
+              if (px > maxX) maxX = px;
+              if (py > maxY) maxY = py;
+            }
+
+            doc.transact(() => {
+              finishedEl.set('x', minX);
+              finishedEl.set('y', minY);
+              finishedEl.set('width', maxX - minX);
+              finishedEl.set('height', maxY - minY);
+              finishedEl.set('isStrokeComplete', true);
+              const normalized = new canvasDoc.Y.Array<Y.Map<number>>();
+              finalized.forEach(([px, py, pressure]) => {
+                const pm = new Y.Map<number>();
+                pm.set('x', px - minX);
+                pm.set('y', py - minY);
+                pm.set('pressure', pressure);
+                normalized.push([pm]);
+              });
+              finishedEl.set('points', normalized);
+            }, LOCAL_ORIGIN);
+          } else {
+            const width = Number(finishedEl.get('width'));
+            const height = Number(finishedEl.get('height'));
+            if (Math.hypot(width, height) < 6) {
+              const anchor: point = drawingStartRef.current || ([
+                Number(finishedEl.get('x')),
+                Number(finishedEl.get('y')),
+              ] as point);
+              const draft = getTapDraft(type, anchor);
+              if (draft) {
+                doc.transact(() => {
+                  finishedEl.set('x', draft.x);
+                  finishedEl.set('y', draft.y);
+                  finishedEl.set('width', draft.width);
+                  finishedEl.set('height', draft.height);
+                }, LOCAL_ORIGIN);
+                scheduleRender();
+              }
             }
           }
         }
+        activeFreehandElRef.current = null;
+        freehandPointsRef.current = [];
+        freehandBoundsRef.current = null;
+        isDrawingRef.current = false;
         arrowStartBindingRef.current = null;
         arrowEndBindingRef.current = null;
         drawingStartRef.current = null;
@@ -1307,10 +1476,10 @@ export function useCanvasPointerEvents({
         }
       }
       setIsDrawing(false);
+      isDrawingRef.current = false;
       setIsDragging(false);
       alignmentGuidesRef.current = [];
       flagRef.current = false;
-      setFreehandPoint(null);
 
       try {
         canvasRef.current?.releasePointerCapture(e.pointerId);
@@ -1377,6 +1546,8 @@ export function useCanvasPointerEvents({
       isDrawing,
       isDragging,
       isResizing,
+      stabilizerLevel,
+      cameraRef,
       selectedYElement,
       selectedElementIds,
       doc,

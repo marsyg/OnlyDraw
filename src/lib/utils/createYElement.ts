@@ -23,17 +23,21 @@ const createYElement = (element: OnlyDrawElement) => {
           const pointMap = new Y.Map<number>();
           pointMap.set('x', relPoint[0] || 0);
           pointMap.set('y', relPoint[1] || 0);
-          pointMap.set('pressure', relPoint[2] || 1);
+          pointMap.set('pressure', relPoint[2] ?? 0.5);
           points.push([pointMap]);
         });
       } else {
         const initialPoint = new canvasDoc.Y.Map<number>();
         initialPoint.set('x', 0);
         initialPoint.set('y', 0);
-        initialPoint.set('pressure', 1);
+        initialPoint.set('pressure', 0.5);
         points.push([initialPoint]);
       }
       newElement.set('points', points);
+      if (element.penPreset) newElement.set('penPreset', element.penPreset);
+      if (element.isStrokeComplete !== undefined) {
+        newElement.set('isStrokeComplete', element.isStrokeComplete);
+      }
       break;
     }
     case elementType.Text: {
@@ -110,17 +114,21 @@ const updateYElement = (element: OnlyDrawElement, yElement: Y.Map<unknown>) => {
           const pointMap = new Y.Map<number>();
           pointMap.set('x', relPoint[0] || 0);
           pointMap.set('y', relPoint[1] || 0);
-          pointMap.set('pressure', relPoint[2] || 1);
+          pointMap.set('pressure', relPoint[2] ?? 0.5);
           points.push([pointMap]);
         });
       } else {
         const initialPoint = new canvasDoc.Y.Map<number>();
         initialPoint.set('x', 0);
         initialPoint.set('y', 0);
-        initialPoint.set('pressure', 1);
+        initialPoint.set('pressure', 0.5);
         points.push([initialPoint]);
       }
       yElement.set('points', points);
+      if (element.penPreset) yElement.set('penPreset', element.penPreset);
+      if (element.isStrokeComplete !== undefined) {
+        yElement.set('isStrokeComplete', element.isStrokeComplete);
+      }
       break;
     }
     case elementType.Text: {

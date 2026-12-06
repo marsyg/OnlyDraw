@@ -11,6 +11,7 @@ import { BoundaryStyle } from '@/Store/store';
 import { getPivotPoint } from '@/lib/math/pivot';
 import { getBindingPosition, SnapLocation } from '@/lib/arrowSnap';
 import { getArrowLabelBounds } from '@/lib/utils/arrowLabel';
+import { getFreehandStrokeOptions, type PenPreset } from '@/lib/ink/presets';
 type DrawingArgs = {
   ctx: CanvasRenderingContext2D;
   element: Y.Map<unknown>;
@@ -698,18 +699,14 @@ export const DrawElements = ({ ctx, element, rc }: DrawingArgs) => {
       pathLength += Math.hypot(points[i][0] - points[i - 1][0], points[i][1] - points[i - 1][1]);
     }
 
-    const brushSize = Math.max(1, Number(element.get('strokeWidth')) || 2) * 2;
-    const endTaper = Math.min(brushSize * 6, pathLength * 0.35);
-
-    const options = {
-      size: brushSize,
-      thinning: 0.45,
-      smoothing: 0.55,
-      streamline: 0.5,
-      easing: (t: number) => t,
-      start: { taper: 0, easing: (t: number) => t, cap: true },
-      end: { taper: endTaper, easing: (t: number) => t, cap: true },
-    };
+    const penPreset = (element.get('penPreset') as PenPreset | undefined) || 'pen';
+    const isStrokeComplete = element.get('isStrokeComplete') !== false;
+    const options = getFreehandStrokeOptions({
+      strokeWidth: Number(element.get('strokeWidth')) || 2,
+      penPreset,
+      pathLength,
+      isComplete: isStrokeComplete,
+    });
 
     const normalizedPoints = points.map(([x, y, pressure]) => ({
       x: Number(x),

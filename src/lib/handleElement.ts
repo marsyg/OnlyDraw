@@ -124,6 +124,8 @@ export const handleDrawElement = ({
         ...baseProperties,
         type: elementType.Freehand,
         stroke: stroke,
+        penPreset: options.penPreset ?? 'pen',
+        isStrokeComplete: options.isStrokeComplete ?? false,
       };
 
     case elementType.Text:

@@ -1,5 +1,6 @@
 import { LucideIcon } from 'lucide-react';
 import type * as Y from 'yjs';
+import type { PenPreset } from '@/lib/ink/presets';
 
 export type PointsFreeHand = [number, number, number];
 export type Stroke = {
@@ -103,6 +104,8 @@ export type arrowElement = baseType & {
 
 export type freeHandElement = baseType & {
   stroke: Stroke;
+  penPreset?: PenPreset;
+  isStrokeComplete?: boolean;
 
   type: elementType.Freehand;
 };
@@ -214,6 +217,8 @@ export type ElementOptions = {
   endBinding?: ArrowBinding | null;
   routing?: 'straight' | 'curved' | 'angled';
   controlPoint?: { x: number; y: number } | null;
+  penPreset?: PenPreset;
+  isStrokeComplete?: boolean;
 };
 
 export interface WorkspaceMeta {

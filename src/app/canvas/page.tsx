@@ -71,6 +71,9 @@ export default function App() {
     fontFamily,
     textAlign,
     arrowRouting,
+    penPreset,
+    stabilizerLevel,
+    showWritingGuides,
     agentState,
     cancelAgent,
   } = useAppStore();
@@ -178,6 +181,8 @@ export default function App() {
     fontFamily,
     textAlign,
     arrowRouting,
+    penPreset,
+    stabilizerLevel,
     isTouchDevice,
     editingTextElementRef: textEditing.editingTextElementRef,
     finishEditingTextRef: textEditing.finishEditingTextRef,
@@ -901,11 +906,10 @@ export default function App() {
             {!collaboration.showRoomInput ? (
               <motion.button
                 onClick={() => collaboration.setShowRoomInput(true)}
-                className={`${isTouchDevice ? 'px-2 py-1.5 text-[10px]' : 'px-3 py-2 text-xs'} rounded-xl font-semibold uppercase tracking-wide flex items-center gap-1.5 backdrop-blur-md shadow-sm transition-colors border ${
-                  isDark
+                className={`${isTouchDevice ? 'px-2 py-1.5 text-[10px]' : 'px-3 py-2 text-xs'} rounded-xl font-semibold uppercase tracking-wide flex items-center gap-1.5 backdrop-blur-md shadow-sm transition-colors border ${isDark
                     ? 'bg-zinc-900/95 border-zinc-800 text-zinc-200 hover:bg-zinc-800'
                     : 'bg-white/95 border-zinc-200 text-zinc-700 hover:bg-zinc-100'
-                }`}
+                  }`}
                 whileHover={{ scale: 1.05 }}
                 whileTap={{ scale: 0.95 }}
               >
@@ -917,11 +921,10 @@ export default function App() {
                 initial={{ opacity: 0, y: -20, scale: 0.9 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 exit={{ opacity: 0, y: -20, scale: 0.9 }}
-                className={`backdrop-blur-xl rounded-2xl p-3 space-y-2 border shadow-xl ${isTouchDevice ? 'w-[180px]' : 'w-[230px]'} ${
-                  isDark
+                className={`backdrop-blur-xl rounded-2xl p-3 space-y-2 border shadow-xl ${isTouchDevice ? 'w-[180px]' : 'w-[230px]'} ${isDark
                     ? 'bg-zinc-900/98 border-zinc-800 text-zinc-100'
                     : 'bg-white/98 border-zinc-200 text-zinc-800'
-                }`}
+                  }`}
                 transition={{ type: 'spring', stiffness: 400, damping: 25 }}
               >
                 <input
@@ -929,11 +932,10 @@ export default function App() {
                   value={collaboration.roomId}
                   onChange={(e) => collaboration.setRoomId(e.target.value)}
                   placeholder="Room ID"
-                  className={`w-full px-3 py-2 rounded-lg transition-colors focus:outline-none focus:ring-1 focus:ring-zinc-400 ${isTouchDevice ? 'text-[10px]' : 'text-xs'} ${
-                    isDark
+                  className={`w-full px-3 py-2 rounded-lg transition-colors focus:outline-none focus:ring-1 focus:ring-zinc-400 ${isTouchDevice ? 'text-[10px]' : 'text-xs'} ${isDark
                       ? 'bg-zinc-950 border border-zinc-800 text-zinc-100 placeholder-zinc-500'
                       : 'bg-zinc-50 border border-zinc-200 text-zinc-800 placeholder-zinc-400'
-                  }`}
+                    }`}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') collaboration.startCollaboration();
                     if (e.key === 'Escape') {
@@ -948,11 +950,10 @@ export default function App() {
                   value={collaboration.userName}
                   onChange={(e) => collaboration.setUserName(e.target.value)}
                   placeholder="Username"
-                  className={`w-full px-3 py-2 rounded-lg transition-colors focus:outline-none focus:ring-1 focus:ring-zinc-400 ${isTouchDevice ? 'text-[10px]' : 'text-xs'} ${
-                    isDark
+                  className={`w-full px-3 py-2 rounded-lg transition-colors focus:outline-none focus:ring-1 focus:ring-zinc-400 ${isTouchDevice ? 'text-[10px]' : 'text-xs'} ${isDark
                       ? 'bg-zinc-950 border border-zinc-800 text-zinc-100 placeholder-zinc-500'
                       : 'bg-zinc-50 border border-zinc-200 text-zinc-800 placeholder-zinc-400'
-                  }`}
+                    }`}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' && collaboration.roomId) collaboration.startCollaboration();
                     if (e.key === 'Escape') {
@@ -975,9 +976,8 @@ export default function App() {
                       collaboration.setShowRoomInput(false);
                       collaboration.setRoomId('');
                     }}
-                    className={`px-3 py-2 rounded-lg ${isTouchDevice ? 'text-[10px]' : 'text-xs'} uppercase font-semibold transition-colors flex items-center justify-center ${
-                      isDark ? 'bg-zinc-800 hover:bg-zinc-700 text-zinc-300' : 'bg-zinc-100 hover:bg-zinc-200 text-zinc-600'
-                    }`}
+                    className={`px-3 py-2 rounded-lg ${isTouchDevice ? 'text-[10px]' : 'text-xs'} uppercase font-semibold transition-colors flex items-center justify-center ${isDark ? 'bg-zinc-800 hover:bg-zinc-700 text-zinc-300' : 'bg-zinc-100 hover:bg-zinc-200 text-zinc-600'
+                      }`}
                     title="Cancel"
                   >
                     <X size={13} />
@@ -990,9 +990,8 @@ export default function App() {
           <motion.div
             initial={{ opacity: 0, scale: 0.9 }}
             animate={{ opacity: 1, scale: 1 }}
-            className={`backdrop-blur-xl rounded-xl p-2.5 space-y-2 border shadow-lg ${isTouchDevice ? 'w-[140px]' : 'w-[180px]'} ${
-              isDark ? 'bg-zinc-900/95 border-zinc-800 text-zinc-100' : 'bg-white/95 border-zinc-200 text-zinc-800'
-            }`}
+            className={`backdrop-blur-xl rounded-xl p-2.5 space-y-2 border shadow-lg ${isTouchDevice ? 'w-[140px]' : 'w-[180px]'} ${isDark ? 'bg-zinc-900/95 border-zinc-800 text-zinc-100' : 'bg-white/95 border-zinc-200 text-zinc-800'
+              }`}
           >
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
@@ -1021,9 +1020,8 @@ export default function App() {
               </button>
             </div>
             <div
-              className={`text-[10px] font-mono px-2 py-1 rounded border truncate ${
-                isDark ? 'bg-zinc-950 text-zinc-300 border-zinc-800' : 'bg-zinc-50 text-zinc-700 border-zinc-200'
-              }`}
+              className={`text-[10px] font-mono px-2 py-1 rounded border truncate ${isDark ? 'bg-zinc-950 text-zinc-300 border-zinc-800' : 'bg-zinc-50 text-zinc-700 border-zinc-200'
+                }`}
             >
               {collaboration.roomId}
             </div>
