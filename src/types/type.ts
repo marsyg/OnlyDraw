@@ -1,5 +1,6 @@
 import { LucideIcon } from 'lucide-react';
 import type * as Y from 'yjs';
+import type { PenPreset } from '@/lib/ink/presets';
 
 export type PointsFreeHand = [number, number, number];
 export type Stroke = {
@@ -30,6 +31,37 @@ export type rectangleElement = baseType & {
   fillStyle: string;
   fillWeight: number;
   boundaryStyle: string;
+  text?: string;
+  fontSize?: number;
+  fontFamily?: string;
+  textAlign?: 'left' | 'center' | 'right';
+};
+
+export type diamondElement = baseType & {
+  type: elementType.Diamond;
+  fillColor: string;
+  isFillTransparent?: boolean;
+  fillStyle: string;
+  fillWeight: number;
+  boundaryStyle: string;
+  text?: string;
+  fontSize?: number;
+  fontFamily?: string;
+  textAlign?: 'left' | 'center' | 'right';
+};
+
+export type roundedRectElement = baseType & {
+  type: elementType.RoundedRect;
+  fillColor: string;
+  isFillTransparent?: boolean;
+  fillStyle: string;
+  fillWeight: number;
+  boundaryStyle: string;
+  cornerRadius?: number;
+  text?: string;
+  fontSize?: number;
+  fontFamily?: string;
+  textAlign?: 'left' | 'center' | 'right';
 };
 
 export type ellipseElement = baseType & {
@@ -39,6 +71,10 @@ export type ellipseElement = baseType & {
   fillStyle: string;
   fillWeight: number;
   boundaryStyle: string;
+  text?: string;
+  fontSize?: number;
+  fontFamily?: string;
+  textAlign?: 'left' | 'center' | 'right';
 };
 
 export type lineElement = baseType & {
@@ -68,6 +104,8 @@ export type arrowElement = baseType & {
 
 export type freeHandElement = baseType & {
   stroke: Stroke;
+  penPreset?: PenPreset;
+  isStrokeComplete?: boolean;
 
   type: elementType.Freehand;
 };
@@ -92,6 +130,8 @@ export type Degrees = number;
 
 export type OnlyDrawElement =
   | rectangleElement
+  | diamondElement
+  | roundedRectElement
   | lineElement
   | arrowElement
   | ellipseElement
@@ -131,6 +171,8 @@ export const enum actionType {
 
 export enum elementType {
   Rectangle = 'rectangle',
+  RoundedRect = 'rounded-rect',
+  Diamond = 'diamond',
   Ellipse = 'ellipse',
   Line = 'line',
   Arrow = 'arrow',
@@ -175,6 +217,8 @@ export type ElementOptions = {
   endBinding?: ArrowBinding | null;
   routing?: 'straight' | 'curved' | 'angled';
   controlPoint?: { x: number; y: number } | null;
+  penPreset?: PenPreset;
+  isStrokeComplete?: boolean;
 };
 
 export interface WorkspaceMeta {

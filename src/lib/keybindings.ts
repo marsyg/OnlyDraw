@@ -30,6 +30,14 @@ export const KEYBINDINGS: KeybindingDef[] = [
     displayKeys: ['R'],
   },
   {
+    id: 'tool.diamond',
+    key: 'd',
+    action: 'tool.diamond',
+    category: 'Tools',
+    description: 'Diamond tool',
+    displayKeys: ['D'],
+  },
+  {
     id: 'tool.ellipse',
     key: 'e',
     action: 'tool.ellipse',
@@ -69,6 +77,15 @@ export const KEYBINDINGS: KeybindingDef[] = [
     category: 'Tools',
     description: 'Pencil / Freehand tool',
     displayKeys: ['P'],
+  },
+  {
+    id: 'tool.glide-write',
+    key: 'w',
+    code: 'KeyW',
+    action: 'tool.glideWrite',
+    category: 'Tools',
+    description: 'Glide-to-Write (hold W with Pencil to write without clicking)',
+    displayKeys: ['Hold W'],
   },
   {
     id: 'tool.text',
