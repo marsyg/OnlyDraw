@@ -19,6 +19,8 @@ import { TOOLBAR_ITEM } from '@/types/toolbarData';
 import { BoundaryStyle, FillStyle, useAppStore } from '@/Store/store';
 import { actionType, elementType } from '@/types/type';
 import { getBounds } from '@/lib/utils/boundsUtility/getBounds';
+import { PEN_PRESETS, type PenPreset } from '@/lib/ink/presets';
+import type { StabilizerLevel } from '@/lib/ink/oneEuroFilter';
 
 // --- Helper Functions ---
 const getRoughnessLabel = (value: number) => {
@@ -137,6 +139,7 @@ export default function RoughSketchToolbox({
     rotation, setRotation, rotationAxis, setRotationAxis, selectedYElement, selectedElementIds,
     fontSize, setFontSize, fontFamily, setFontFamily, textAlign, setTextAlign,
     arrowRouting, setArrowRouting,
+    penPreset, setPenPreset, stabilizerLevel, setStabilizerLevel, showWritingGuides, setShowWritingGuides,
   } = useAppStore();
 
   const colorRef = useRef<HTMLInputElement | null>(null);
@@ -159,6 +162,13 @@ export default function RoughSketchToolbox({
     selectedType === elementType.Line ||
     currentTool.elementType === elementType.Line
   );
+
+  const isFreehandElement = Boolean(
+    selectedType === elementType.Freehand ||
+    currentTool.elementType === elementType.Freehand
+  );
+
+  const activePenPreset = (selectedYElement?.get('penPreset') as PenPreset | undefined) || penPreset;
 
   const currentRouting = String(
     selectedYElement?.get('routing') || arrowRouting || 'straight'
@@ -386,7 +396,7 @@ export default function RoughSketchToolbox({
   };
 
   const hasSelection = Boolean(selectedYElement || selectedElementIds.length > 0);
-  const showFillControl = !isTextElement && !isArrowElement && !isLineElement && (
+  const showFillControl = !isTextElement && !isArrowElement && !isLineElement && !isFreehandElement && (
     !currentTool.elementType ||
     currentTool.elementType === elementType.Rectangle ||
     currentTool.elementType === elementType.Diamond ||
@@ -830,6 +840,84 @@ export default function RoughSketchToolbox({
                     </>
                   )}
 
+                  {/* Handwriting / Pen Controls */}
+                  {isFreehandElement && (
+                    <div className={`space-y-3 pb-3 border-b ${subpanelBorder}`}>
+                      {/* Pen Style */}
+                      <div className="space-y-1.5">
+                        <div className="flex justify-between items-center text-[11px]">
+                          <span className={`font-semibold ${labelColor}`}>Pen Style</span>
+                          <span className={`font-mono text-[10px] uppercase ${mutedColor}`}>{activePenPreset}</span>
+                        </div>
+                        <div className="grid grid-cols-3 gap-1">
+                          {PEN_PRESETS.map((preset) => (
+                            <button
+                              key={preset.id}
+                              onClick={() => {
+                                setPenPreset(preset.id);
+                                updateSelectedProperty('penPreset', preset.id);
+                              }}
+                              title={preset.description}
+                              className={`py-1.5 text-[10px] rounded border font-medium transition-colors ${
+                                activePenPreset === preset.id
+                                  ? 'bg-blue-600 text-white border-blue-500 shadow-sm'
+                                  : btnBase
+                              }`}
+                            >
+                              {preset.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      {/* 1-Euro Stabilizer */}
+                      <div className="space-y-1.5">
+                        <div className="flex justify-between items-center text-[11px]">
+                          <span className={`font-semibold ${labelColor}`}>Stabilizer</span>
+                          <span className={`font-mono text-[10px] uppercase ${mutedColor}`}>{stabilizerLevel}</span>
+                        </div>
+                        <div className="grid grid-cols-4 gap-1">
+                          {([
+                            { id: 'off', label: 'Off' },
+                            { id: 'light', label: 'Light' },
+                            { id: 'medium', label: 'Med' },
+                            { id: 'strong', label: 'Strong' },
+                          ] as const).map((lvl) => (
+                            <button
+                              key={lvl.id}
+                              onClick={() => setStabilizerLevel(lvl.id as StabilizerLevel)}
+                              className={`py-1 text-[10px] rounded border font-medium transition-colors ${
+                                stabilizerLevel === lvl.id
+                                  ? 'bg-blue-600 text-white border-blue-500 shadow-sm'
+                                  : btnBase
+                              }`}
+                            >
+                              {lvl.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      {/* Writing Guides + Glide-to-Write hint */}
+                      <div className="flex items-center justify-between gap-2 pt-0.5">
+                        <button
+                          onClick={() => setShowWritingGuides(!showWritingGuides)}
+                          className={`flex-1 py-1.5 px-2 text-[10px] rounded border font-medium transition-colors ${
+                            showWritingGuides
+                              ? 'bg-blue-600 text-white border-blue-500 shadow-sm'
+                              : btnBase
+                          }`}
+                          title="Show faint horizontal ruled lines to keep handwriting level"
+                        >
+                          {showWritingGuides ? 'Writing Lines: On' : 'Writing Lines: Off'}
+                        </button>
+                      </div>
+                      <p className={`text-[10px] leading-snug ${mutedColor}`}>
+                        Tip: Hold <kbd className="px-1 py-0.5 rounded border border-zinc-400/40 font-mono">W</kbd> while moving to write on a trackpad without holding click.
+                      </p>
+                    </div>
+                  )}
+
                   {/* 1. Stroke Color */}
                   <div className="space-y-1.5">
                     <div className="flex justify-between items-center text-[11px]">
@@ -978,6 +1066,7 @@ export default function RoughSketchToolbox({
                   </div>
 
                   {/* 4. Sloppiness (Roughness) */}
+                  {!isFreehandElement && (
                   <div className={`space-y-1.5 pt-3 border-t ${subpanelBorder}`}>
                     <div className="flex justify-between items-center text-[11px]">
                       <span className={`font-semibold ${labelColor}`}>Sloppiness</span>
@@ -1028,6 +1117,7 @@ export default function RoughSketchToolbox({
                       }}
                     />
                   </div>
+                  )}
                 </>
               )}
 

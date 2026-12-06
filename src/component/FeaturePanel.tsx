@@ -42,8 +42,8 @@ const FEATURES = [
   },
   {
     icon: Pencil,
-    title: 'Freehand Drawing',
-    desc: 'Sketch naturally with pressure-sensitive strokes using perfect-freehand.',
+    title: 'Stabilized Handwriting',
+    desc: '1-Euro stroke smoothing, Fineliner/Ink Pen presets, writing guides, and Hold-W Glide-to-Write for clean mouse & trackpad writing.',
   },
   {
     icon: Shapes,
@@ -94,6 +94,7 @@ const SHORTCUTS = [
   { keys: ['Middle-Click'], action: 'Drag to pan' },
   { keys: ['Ctrl', 'Z'], action: 'Undo' },
   { keys: ['Ctrl', 'Y'], action: 'Redo' },
+  { keys: ['Hold W'], action: 'Glide-to-Write (write without clicking)' },
   { keys: ['Del'], action: 'Delete selected' },
   { keys: ['Double-Click', 'Arrow'], action: 'Label arrow' },
   { keys: ['Esc'], action: 'Cancel / Close' },

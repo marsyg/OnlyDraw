@@ -79,6 +79,15 @@ export const KEYBINDINGS: KeybindingDef[] = [
     displayKeys: ['P'],
   },
   {
+    id: 'tool.glide-write',
+    key: 'w',
+    code: 'KeyW',
+    action: 'tool.glideWrite',
+    category: 'Tools',
+    description: 'Glide-to-Write (hold W with Pencil to write without clicking)',
+    displayKeys: ['Hold W'],
+  },
+  {
     id: 'tool.text',
     key: 't',
     action: 'tool.text',

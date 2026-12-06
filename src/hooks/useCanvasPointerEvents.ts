@@ -135,12 +135,15 @@ export function useCanvasPointerEvents({
   const [isDragging, setIsDragging] = useState(false);
   const [isResizing, setIsResizing] = useState(false);
   const [isDrawing, setIsDrawing] = useState(false);
+  const [isGlideWriting, setIsGlideWriting] = useState(false);
   const [resizeHandle, setResizeHandle] = useState<string | null>(null);
   const [GlobalPointerPosition, setGlobalPointerPosition] = useState<[number, number] | null>(null);
   const freehandPointsRef = useRef<PointsFreeHand[]>([]);
   const freehandBoundsRef = useRef<{ minX: number; minY: number; maxX: number; maxY: number } | null>(null);
   const activeFreehandElRef = useRef<Y.Map<unknown> | null>(null);
   const isDrawingRef = useRef<boolean>(false);
+  const isGlideActiveRef = useRef<boolean>(false);
+  const pendingGlideRef = useRef<boolean>(false);
   const oneEuroFilterRef = useRef<OneEuroFilter2D>(new OneEuroFilter2D());
   const lastPointerClientRef = useRef<{ clientX: number; clientY: number } | null>(null);
 
@@ -298,6 +301,197 @@ export function useCanvasPointerEvents({
     [order, yElement]
   );
 
+  const beginFreehandAtClient = useCallback(
+    (
+      clientX: number,
+      clientY: number,
+      timeStamp: number,
+      pressure: number,
+      explicitWorldStart?: point
+    ) => {
+      const canvas = canvasRef.current;
+      if (!canvas) return;
+      const rect = canvas.getBoundingClientRect();
+      const cam = cameraRef.current;
+      const sx = clientX - rect.left;
+      const sy = clientY - rect.top;
+      const startPoint: point = explicitWorldStart || [
+        (sx - cam.x) / cam.scale,
+        (sy - cam.y) / cam.scale,
+      ];
+
+      oneEuroFilterRef.current.reset();
+      oneEuroFilterRef.current.filter(sx, sy, timeStamp || performance.now(), stabilizerLevel);
+      freehandPointsRef.current = [[startPoint[0], startPoint[1], pressure]];
+      freehandBoundsRef.current = {
+        minX: startPoint[0],
+        minY: startPoint[1],
+        maxX: startPoint[0],
+        maxY: startPoint[1],
+      };
+
+      const element = handleDrawElement({
+        action: actionType.Drawing,
+        element: elementType.Freehand,
+        startPoint,
+        endPoint: startPoint,
+        options: {
+          strokeColor: strokeColor || '#000000',
+          strokeWidth: strokeWidth ?? 2,
+          fillColor: fillColor || 'transparent',
+          isFillTransparent,
+          fillStyle: fillStyle || 'solid',
+          roughness: roughness ?? 0,
+          boundaryStyle: boundaryStyle || 'solid',
+          fillWeight: fillWeight ?? 3,
+          opacity: opacity ?? 1,
+          hasShadow: hasShadow ?? false,
+          penPreset,
+          isStrokeComplete: false,
+        },
+        stroke: {
+          points: [[0, 0, pressure]],
+        },
+      });
+      if (!element) return;
+
+      try {
+        if (!doc) throw new Error('Y.Doc is not initialized');
+        let createdYEl: Y.Map<unknown> | null = null;
+        doc.transact(() => {
+          createdYEl = yUtils.createYElement(element);
+          if (!yElement.get(element.id) && createdYEl) {
+            yElement.set(element.id, createdYEl);
+            order.push([element.id]);
+          }
+        }, LOCAL_ORIGIN);
+
+        if (createdYEl) {
+          activeFreehandElRef.current = createdYEl;
+          isDrawingRef.current = true;
+          setYElement(createdYEl);
+          setSelectedElementId(element.id);
+          setIsDrawing(true);
+          drawingStartRef.current = startPoint;
+          setGlobalPointerPosition(startPoint);
+          scheduleRender();
+        }
+      } catch (error) {
+        console.error('error in creating freehand element', error);
+      }
+    },
+    [
+      canvasRef,
+      cameraRef,
+      stabilizerLevel,
+      strokeColor,
+      strokeWidth,
+      fillColor,
+      isFillTransparent,
+      fillStyle,
+      roughness,
+      boundaryStyle,
+      fillWeight,
+      opacity,
+      hasShadow,
+      penPreset,
+      doc,
+      yElement,
+      order,
+      setYElement,
+      setSelectedElementId,
+      setIsDrawing,
+      scheduleRender,
+    ]
+  );
+
+  const finalizeActiveFreehand = useCallback(() => {
+    const finishedEl = activeFreehandElRef.current || selectedYElement;
+    if (!finishedEl || finishedEl.get('type') !== elementType.Freehand || freehandPointsRef.current.length === 0) {
+      return;
+    }
+
+    const rawPts = freehandPointsRef.current;
+    const camScale = Math.max(0.1, cameraRef.current?.scale || 1);
+    const smoothed =
+      stabilizerLevel !== 'off' && rawPts.length >= 4
+        ? smoothCornerPreserving(rawPts, 1, 42)
+        : rawPts;
+    const finalized =
+      smoothed.length > 3
+        ? simplifyStrokeRDP(smoothed, 0.35 / camScale)
+        : smoothed;
+
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (let i = 0; i < finalized.length; i++) {
+      const [px, py] = finalized[i];
+      if (px < minX) minX = px;
+      if (py < minY) minY = py;
+      if (px > maxX) maxX = px;
+      if (py > maxY) maxY = py;
+    }
+
+    doc.transact(() => {
+      finishedEl.set('x', minX);
+      finishedEl.set('y', minY);
+      finishedEl.set('width', maxX - minX);
+      finishedEl.set('height', maxY - minY);
+      finishedEl.set('isStrokeComplete', true);
+      const normalized = new canvasDoc.Y.Array<Y.Map<number>>();
+      finalized.forEach(([px, py, pressure]) => {
+        const pm = new Y.Map<number>();
+        pm.set('x', px - minX);
+        pm.set('y', py - minY);
+        pm.set('pressure', pressure);
+        normalized.push([pm]);
+      });
+      finishedEl.set('points', normalized);
+    }, LOCAL_ORIGIN);
+    scheduleRender();
+  }, [selectedYElement, cameraRef, stabilizerLevel, doc, scheduleRender]);
+
+  const startGlideStroke = useCallback(() => {
+    if (
+      currentTool.action !== actionType.Drawing ||
+      currentTool.elementType !== elementType.Freehand ||
+      isPanningRef.current ||
+      editingTextElementRef.current ||
+      isDrawingRef.current
+    ) {
+      return;
+    }
+    isGlideActiveRef.current = true;
+    setIsGlideWriting(true);
+    const lastClient = lastPointerClientRef.current;
+    if (lastClient) {
+      pendingGlideRef.current = false;
+      beginFreehandAtClient(lastClient.clientX, lastClient.clientY, performance.now(), 0.5);
+    } else {
+      pendingGlideRef.current = true;
+    }
+  }, [currentTool, editingTextElementRef, beginFreehandAtClient]);
+
+  const endGlideStroke = useCallback(() => {
+    if (!isGlideActiveRef.current && !pendingGlideRef.current) return;
+    isGlideActiveRef.current = false;
+    pendingGlideRef.current = false;
+    setIsGlideWriting(false);
+    if (isDrawingRef.current) {
+      finalizeActiveFreehand();
+      activeFreehandElRef.current = null;
+      freehandPointsRef.current = [];
+      freehandBoundsRef.current = null;
+      isDrawingRef.current = false;
+      drawingStartRef.current = null;
+      setIsDrawing(false);
+      UndoManager.stopCapturing();
+      scheduleRender();
+    }
+  }, [finalizeActiveFreehand, scheduleRender]);
+
   const handlePointerDown = useCallback(
     (e: React.PointerEvent) => {
       const canvas = canvasRef.current;
@@ -340,6 +534,20 @@ export function useCanvasPointerEvents({
       const [x, y] = getPointerCoordinates(e);
       if ('clientX' in e && typeof e.clientX === 'number') {
         lastPointerClientRef.current = { clientX: e.clientX, clientY: e.clientY };
+        if (
+          pendingGlideRef.current &&
+          !isDrawingRef.current &&
+          currentTool.action === actionType.Drawing &&
+          currentTool.elementType === elementType.Freehand
+        ) {
+          pendingGlideRef.current = false;
+          beginFreehandAtClient(
+            e.clientX,
+            e.clientY,
+            'timeStamp' in e && e.timeStamp ? e.timeStamp : performance.now(),
+            0.5
+          );
+        }
       }
       const initialPoint: point = [x, y];
 
@@ -620,30 +828,18 @@ export function useCanvasPointerEvents({
         const isFreehandTool = currentTool.elementType === elementType.Freehand;
         const initialPressure = getPointerPressure(e);
         if (isFreehandTool) {
-          oneEuroFilterRef.current.reset();
-          const rect = canvas.getBoundingClientRect();
-          const sx = ('clientX' in e ? e.clientX : rect.left) - rect.left;
-          const sy = ('clientY' in e ? e.clientY : rect.top) - rect.top;
-          oneEuroFilterRef.current.filter(
-            sx,
-            sy,
-            'timeStamp' in e && e.timeStamp ? e.timeStamp : performance.now(),
-            stabilizerLevel
-          );
-          freehandPointsRef.current = [[startPoint[0], startPoint[1], initialPressure]];
-          freehandBoundsRef.current = {
-            minX: startPoint[0],
-            minY: startPoint[1],
-            maxX: startPoint[0],
-            maxY: startPoint[1],
-          };
+          const sx = ('clientX' in e ? e.clientX : 0);
+          const sy = ('clientY' in e ? e.clientY : 0);
+          const ts = 'timeStamp' in e && e.timeStamp ? e.timeStamp : performance.now();
+          beginFreehandAtClient(sx, sy, ts, initialPressure, startPoint);
+          return;
         }
 
         const element = handleDrawElement({
           action: currentTool.action,
           element: currentTool.elementType,
           startPoint,
-          endPoint: isFreehandTool ? startPoint : [startPoint[0] + 1, startPoint[1] + 1],
+          endPoint: [startPoint[0] + 1, startPoint[1] + 1],
           options: {
             strokeColor: strokeColor || '#000000',
             strokeWidth: strokeWidth ?? 2,
@@ -658,8 +854,6 @@ export function useCanvasPointerEvents({
             startBinding: arrowStartBindingRef.current,
             endBinding: null,
             routing: isArrowTool ? arrowRouting : undefined,
-            penPreset: isFreehandTool ? penPreset : undefined,
-            isStrokeComplete: isFreehandTool ? false : undefined,
           },
           stroke: {
             points: [[0, 0, initialPressure]],
@@ -680,9 +874,6 @@ export function useCanvasPointerEvents({
           }, LOCAL_ORIGIN);
 
           if (createdYEl) {
-            if (isFreehandTool) {
-              activeFreehandElRef.current = createdYEl;
-            }
             isDrawingRef.current = true;
             setYElement(createdYEl);
             setSelectedElementId(element.id);
@@ -723,8 +914,7 @@ export function useCanvasPointerEvents({
       fontFamily,
       textAlign,
       arrowRouting,
-      penPreset,
-      stabilizerLevel,
+      beginFreehandAtClient,
       doc,
       yElement,
       order,
@@ -761,6 +951,20 @@ export function useCanvasPointerEvents({
       const [x, y] = getPointerCoordinates(e);
       if ('clientX' in e && typeof e.clientX === 'number') {
         lastPointerClientRef.current = { clientX: e.clientX, clientY: e.clientY };
+        if (
+          pendingGlideRef.current &&
+          !isDrawingRef.current &&
+          currentTool.action === actionType.Drawing &&
+          currentTool.elementType === elementType.Freehand
+        ) {
+          pendingGlideRef.current = false;
+          beginFreehandAtClient(
+            e.clientX,
+            e.clientY,
+            'timeStamp' in e && e.timeStamp ? e.timeStamp : performance.now(),
+            0.5
+          );
+        }
       }
 
       if (isCurvingArrowRef.current) {
@@ -1283,6 +1487,7 @@ export function useCanvasPointerEvents({
       setIsDragging,
       isDrawing,
       stabilizerLevel,
+      beginFreehandAtClient,
       canvasRef,
       doc,
       scheduleRender,
@@ -1375,45 +1580,7 @@ export function useCanvasPointerEvents({
         if (finishedEl) {
           const type = finishedEl.get('type') as unknown as elementType;
           if (type === elementType.Freehand && freehandPointsRef.current.length > 0) {
-            const rawPts = freehandPointsRef.current;
-            const camScale = Math.max(0.1, cameraRef.current?.scale || 1);
-            const smoothed =
-              stabilizerLevel !== 'off' && rawPts.length >= 4
-                ? smoothCornerPreserving(rawPts, 1, 42)
-                : rawPts;
-            const finalized =
-              smoothed.length > 3
-                ? simplifyStrokeRDP(smoothed, 0.35 / camScale)
-                : smoothed;
-
-            let minX = Infinity;
-            let minY = Infinity;
-            let maxX = -Infinity;
-            let maxY = -Infinity;
-            for (let i = 0; i < finalized.length; i++) {
-              const [px, py] = finalized[i];
-              if (px < minX) minX = px;
-              if (py < minY) minY = py;
-              if (px > maxX) maxX = px;
-              if (py > maxY) maxY = py;
-            }
-
-            doc.transact(() => {
-              finishedEl.set('x', minX);
-              finishedEl.set('y', minY);
-              finishedEl.set('width', maxX - minX);
-              finishedEl.set('height', maxY - minY);
-              finishedEl.set('isStrokeComplete', true);
-              const normalized = new canvasDoc.Y.Array<Y.Map<number>>();
-              finalized.forEach(([px, py, pressure]) => {
-                const pm = new Y.Map<number>();
-                pm.set('x', px - minX);
-                pm.set('y', py - minY);
-                pm.set('pressure', pressure);
-                normalized.push([pm]);
-              });
-              finishedEl.set('points', normalized);
-            }, LOCAL_ORIGIN);
+            finalizeActiveFreehand();
           } else {
             const width = Number(finishedEl.get('width'));
             const height = Number(finishedEl.get('height'));
@@ -1439,6 +1606,9 @@ export function useCanvasPointerEvents({
         freehandPointsRef.current = [];
         freehandBoundsRef.current = null;
         isDrawingRef.current = false;
+        isGlideActiveRef.current = false;
+        pendingGlideRef.current = false;
+        setIsGlideWriting(false);
         arrowStartBindingRef.current = null;
         arrowEndBindingRef.current = null;
         drawingStartRef.current = null;
@@ -1546,8 +1716,7 @@ export function useCanvasPointerEvents({
       isDrawing,
       isDragging,
       isResizing,
-      stabilizerLevel,
-      cameraRef,
+      finalizeActiveFreehand,
       selectedYElement,
       selectedElementIds,
       doc,
@@ -1636,6 +1805,9 @@ export function useCanvasPointerEvents({
     setIsResizing,
     isDrawing,
     setIsDrawing,
+    isGlideWriting,
+    startGlideStroke,
+    endGlideStroke,
     resizeHandle,
     isPanningRef,
     isSpacePressedRef,

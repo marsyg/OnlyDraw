@@ -9,6 +9,8 @@ interface UseKeybindingsOptions {
   actionMap: KeybindingActionMap;
   onSpaceDown?: () => void;
   onSpaceUp?: () => void;
+  onGlideDown?: () => void;
+  onGlideUp?: () => void;
   isEnabled?: boolean;
 }
 
@@ -16,16 +18,22 @@ export function useKeybindings({
   actionMap,
   onSpaceDown,
   onSpaceUp,
+  onGlideDown,
+  onGlideUp,
   isEnabled = true,
 }: UseKeybindingsOptions) {
   const actionMapRef = useRef(actionMap);
   const onSpaceDownRef = useRef(onSpaceDown);
   const onSpaceUpRef = useRef(onSpaceUp);
+  const onGlideDownRef = useRef(onGlideDown);
+  const onGlideUpRef = useRef(onGlideUp);
 
   useEffect(() => {
     actionMapRef.current = actionMap;
     onSpaceDownRef.current = onSpaceDown;
     onSpaceUpRef.current = onSpaceUp;
+    onGlideDownRef.current = onGlideDown;
+    onGlideUpRef.current = onGlideUp;
   });
 
   useEffect(() => {
@@ -49,6 +57,14 @@ export function useKeybindings({
         }
         // Don't scroll page
         e.preventDefault();
+        return;
+      }
+
+      // Hold W: Glide-to-Write (draw without holding mouse/trackpad click)
+      if (e.code === 'KeyW' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        if (!e.repeat && onGlideDownRef.current) {
+          onGlideDownRef.current();
+        }
         return;
       }
 
@@ -97,14 +113,26 @@ export function useKeybindings({
           onSpaceUpRef.current();
         }
       }
+      if (e.code === 'KeyW') {
+        if (onGlideUpRef.current) {
+          onGlideUpRef.current();
+        }
+      }
+    };
+
+    const handleWindowBlur = () => {
+      onSpaceUpRef.current?.();
+      onGlideUpRef.current?.();
     };
 
     window.addEventListener('keydown', handleKeyDown);
     window.addEventListener('keyup', handleKeyUp);
+    window.addEventListener('blur', handleWindowBlur);
 
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('keyup', handleKeyUp);
+      window.removeEventListener('blur', handleWindowBlur);
     };
   }, [isEnabled]);
 }

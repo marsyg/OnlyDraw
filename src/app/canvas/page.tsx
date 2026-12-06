@@ -296,6 +296,25 @@ export default function App() {
       }
     }
 
+    // Optional ruled writing guides to keep mouse/trackpad handwriting level
+    if (showWritingGuides) {
+      let lineSpacing = 44 * cam.scale;
+      while (lineSpacing < 24) lineSpacing *= 2;
+      while (lineSpacing > 140) lineSpacing /= 2;
+      const lineOffsetY = ((cam.y % lineSpacing) + lineSpacing) % lineSpacing;
+      ctx.save();
+      ctx.strokeStyle = isDark ? 'rgba(96, 165, 250, 0.14)' : 'rgba(37, 99, 235, 0.12)';
+      ctx.lineWidth = 1;
+      for (let ly = lineOffsetY; ly < viewHeight; ly += lineSpacing) {
+        const py = Math.round(ly) + 0.5;
+        ctx.beginPath();
+        ctx.moveTo(0, py);
+        ctx.lineTo(viewWidth, py);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
     // Apply camera transform
     ctx.save();
     ctx.setTransform(cam.scale * dpr, 0, 0, cam.scale * dpr, cam.x * dpr, cam.y * dpr);
@@ -482,7 +501,7 @@ export default function App() {
     }
 
     ctx.restore();
-  }, [isDark, yElement, selectedYElement, selectedElementIds, bound, pointerEvents, textEditing]);
+  }, [isDark, showWritingGuides, yElement, selectedYElement, selectedElementIds, bound, pointerEvents, textEditing]);
 
   const scheduleRender = useCallback(() => {
     if (animationFrameIdRef.current) cancelAnimationFrame(animationFrameIdRef.current);
@@ -624,7 +643,13 @@ export default function App() {
         pointerEvents.setCursorStyle('default');
       }
     },
+    onGlideDown: pointerEvents.startGlideStroke,
+    onGlideUp: pointerEvents.endGlideStroke,
   });
+
+  useEffect(() => {
+    scheduleRender();
+  }, [showWritingGuides, scheduleRender]);
 
   // 8. Lifecycle & Event Listeners
   useEffect(() => {
@@ -817,6 +842,22 @@ export default function App() {
         }}
         onAlign={actions.handleAlign}
       />
+
+      {/* Glide-to-Write Active Pill */}
+      {pointerEvents.isGlideWriting && (
+        <div className="fixed top-20 left-1/2 -translate-x-1/2 z-50 pointer-events-none select-none">
+          <div
+            className={`px-3 py-1 rounded-full text-xs font-semibold border shadow-md backdrop-blur-md flex items-center gap-2 ${
+              isDark
+                ? 'bg-blue-950/90 border-blue-700/70 text-blue-200'
+                : 'bg-blue-50/95 border-blue-300 text-blue-800'
+            }`}
+          >
+            <span className="w-2 h-2 rounded-full bg-blue-500 animate-pulse" />
+            <span>Glide-to-Write active — release W to lift pen</span>
+          </div>
+        </div>
+      )}
 
       {/* Feature & Properties Panel */}
       <FeaturePanel isDark={isDark} onToggleDark={() => setIsDark((d) => !d)} />
