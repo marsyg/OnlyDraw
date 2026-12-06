@@ -11,6 +11,8 @@ import {
   AlignCenter,
   AlignRight,
   Edit3,
+  Sparkles,
+  Loader2,
 } from 'lucide-react';
 import canvasDoc, { LOCAL_ORIGIN } from '@/Store/yjs-store';
 import * as Y from 'yjs';
@@ -115,6 +117,7 @@ interface RoughSketchToolboxProps {
   onImageUpload?: () => void;
   onEditText?: () => void;
   onAlign?: (type: 'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom' | 'distribute-h' | 'distribute-v') => void;
+  onConvertHandwriting?: () => Promise<{ ok: boolean; error?: string }>;
 }
 
 export default function RoughSketchToolbox({
@@ -125,10 +128,13 @@ export default function RoughSketchToolbox({
   onImageUpload,
   onEditText,
   onAlign,
+  onConvertHandwriting,
 }: RoughSketchToolboxProps) {
   const [isPanelOpen, setIsPanelOpen] = useState(true);
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [target, setTarget] = useState<string | null>(null);
+  const [isConvertingInk, setIsConvertingInk] = useState(false);
+  const [convertError, setConvertError] = useState<string | null>(null);
 
   // Store
   const {
@@ -396,6 +402,13 @@ export default function RoughSketchToolbox({
   };
 
   const hasSelection = Boolean(selectedYElement || selectedElementIds.length > 0);
+  const hasFreehandSelected = Boolean(
+    selectedType === elementType.Freehand ||
+    selectedElementIds.some((id) => {
+      const el = canvasDoc.yElement.get(id);
+      return el && !el.get('isDeleted') && el.get('type') === elementType.Freehand;
+    })
+  );
   const showFillControl = !isTextElement && !isArrowElement && !isLineElement && !isFreehandElement && (
     !currentTool.elementType ||
     currentTool.elementType === elementType.Rectangle ||
@@ -554,6 +567,36 @@ export default function RoughSketchToolbox({
                       </button>
                     )}
                   </div>
+
+                  {/* Handwriting -> Text Conversion */}
+                  {hasFreehandSelected && onConvertHandwriting && (
+                    <div className="space-y-1">
+                      <button
+                        disabled={isConvertingInk}
+                        onClick={async () => {
+                          setConvertError(null);
+                          setIsConvertingInk(true);
+                          const res = await onConvertHandwriting();
+                          setIsConvertingInk(false);
+                          if (!res.ok && res.error) {
+                            setConvertError(res.error);
+                          }
+                        }}
+                        className="w-full py-1.5 px-2.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white rounded-lg text-[11px] font-semibold flex items-center justify-center gap-1.5 shadow-sm transition-colors"
+                        title="Transcribe selected handwriting into a clean Text element"
+                      >
+                        {isConvertingInk ? (
+                          <Loader2 size={13} className="animate-spin" />
+                        ) : (
+                          <Sparkles size={13} />
+                        )}
+                        <span>{isConvertingInk ? 'Converting...' : 'Handwriting to Text'}</span>
+                      </button>
+                      {convertError && (
+                        <p className="text-[10px] text-rose-500 leading-snug">{convertError}</p>
+                      )}
+                    </div>
+                  )}
 
                   {/* Multi-Element Alignment Tools */}
                   {selectedElementIds.length > 1 && onAlign && (

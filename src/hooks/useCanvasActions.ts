@@ -13,7 +13,8 @@ import { cleanupOrphanGroups, groupElements, ungroupElements } from '@/lib/group
 import { handleUndo, handleRedo } from '@/lib/helperfunc/undo-redo';
 import { DrawElements } from '@/lib/utils/drawingUtility/drawElement';
 import { createTextElement } from '@/lib/createTextElement';
-import canvasDoc, { LOCAL_ORIGIN } from '@/Store/yjs-store';
+import { rasterizeFreehandToDataUrl } from '@/lib/ink/rasterizeStrokes';
+import canvasDoc, { LOCAL_ORIGIN, UndoManager } from '@/Store/yjs-store';
 import { EditingTextState, ElementResizeSnapshot, MarqueeBox } from '@/types/canvas';
 
 interface UseCanvasActionsProps {
@@ -701,6 +702,149 @@ export function useCanvasActions({
     scheduleRender();
   }, [setYElement, setBound, setLockedBounds, scheduleRender]);
 
+  const handleConvertHandwritingToText = useCallback(async (): Promise<{
+    ok: boolean;
+    error?: string;
+  }> => {
+    const targetIds =
+      selectedElementIds.length > 0
+        ? selectedElementIds
+        : selectedYElement
+          ? [String(selectedYElement.get('id') || '')]
+          : [];
+
+    const freehandEls: Y.Map<unknown>[] = [];
+    const freehandIds = new Set<string>();
+    targetIds.forEach((id) => {
+      const el = yElement.get(id);
+      if (el && !el.get('isDeleted') && el.get('type') === elementType.Freehand) {
+        freehandEls.push(el);
+        freehandIds.add(id);
+      }
+    });
+
+    if (freehandEls.length === 0) {
+      return { ok: false, error: 'Select handwritten strokes first.' };
+    }
+
+    const rasterized = rasterizeFreehandToDataUrl(freehandEls);
+    if (!rasterized) {
+      return { ok: false, error: 'Could not capture selected strokes.' };
+    }
+
+    try {
+      const response = await fetch('/api/handwriting', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ imageDataUrl: rasterized.dataUrl }),
+      });
+      const payload = (await response.json()) as {
+        ok?: boolean;
+        text?: string;
+        error?: string;
+      };
+      if (!response.ok || !payload.ok) {
+        return { ok: false, error: payload.error || 'Handwriting conversion failed.' };
+      }
+
+      const transcribed = (payload.text || '').trim();
+      if (!transcribed) {
+        return { ok: false, error: 'No readable handwriting detected.' };
+      }
+
+      const lines = transcribed.split('\n');
+      const estFontSize = Math.max(
+        16,
+        Math.min(48, Math.round(rasterized.bounds.height / Math.max(1, lines.length) / 1.35))
+      );
+      const fSize = fontSize || estFontSize;
+      const fFam = fontFamily || 'sans-serif';
+      const firstStrokeColor = String(freehandEls[0].get('strokeColor') || strokeColor || '#18181b');
+
+      let createdTextEl: Y.Map<unknown> | null = null;
+      doc.transact(() => {
+        cleanupOrphanGroups(freehandIds, yElement);
+        freehandIds.forEach((id) => {
+          yElement.delete(id);
+          const idx = order.toArray().indexOf(id);
+          if (idx > -1) order.delete(idx, 1);
+        });
+
+        createdTextEl = createTextElement({
+          startPoint: [rasterized.bounds.x, rasterized.bounds.y],
+          endPoint: [
+            rasterized.bounds.x + Math.max(80, rasterized.bounds.width),
+            rasterized.bounds.y + Math.max(32, rasterized.bounds.height),
+          ],
+          text: transcribed,
+          isDark,
+          style: {
+            fillColor: firstStrokeColor,
+            strokeColor: firstStrokeColor,
+            strokeWidth,
+            fillStyle,
+            roughness,
+            boundaryStyle,
+            fillWeight,
+            opacity,
+            hasShadow,
+            fontSize: fSize,
+            fontFamily: fFam,
+            textAlign: textAlign || 'left',
+          },
+          doc,
+          yElement,
+          order,
+        });
+      }, LOCAL_ORIGIN);
+      UndoManager.stopCapturing();
+
+      if (createdTextEl) {
+        const createdMap = createdTextEl as Y.Map<unknown>;
+        const newId = String(createdMap.get('id') || '');
+        setSelectedElementIds(newId ? [newId] : []);
+        setYElement(createdMap);
+        setBound(getBounds({ element: createdMap }));
+        setLockedBounds(true);
+        setCurrentTool({ action: actionType.Selecting, elementType: elementType.Select });
+        setActiveToolbarId('select');
+        scheduleRender();
+      }
+
+      return { ok: true };
+    } catch (err) {
+      return {
+        ok: false,
+        error: err instanceof Error ? err.message : 'Network error during conversion.',
+      };
+    }
+  }, [
+    selectedElementIds,
+    selectedYElement,
+    yElement,
+    order,
+    doc,
+    fontSize,
+    fontFamily,
+    strokeColor,
+    strokeWidth,
+    fillStyle,
+    roughness,
+    boundaryStyle,
+    fillWeight,
+    opacity,
+    hasShadow,
+    textAlign,
+    isDark,
+    setSelectedElementIds,
+    setYElement,
+    setBound,
+    setLockedBounds,
+    setCurrentTool,
+    setActiveToolbarId,
+    scheduleRender,
+  ]);
+
   // Window paste listener
   useEffect(() => {
     const handleWindowPaste = (e: ClipboardEvent) => {
@@ -764,6 +908,7 @@ export function useCanvasActions({
     handleExportPNG,
     handleUndoClick,
     handleRedoClick,
+    handleConvertHandwritingToText,
     insertTextElement,
     insertImageElement,
   };

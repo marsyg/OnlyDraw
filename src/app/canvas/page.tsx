@@ -841,6 +841,7 @@ export default function App() {
           }
         }}
         onAlign={actions.handleAlign}
+        onConvertHandwriting={actions.handleConvertHandwritingToText}
       />
 
       {/* Glide-to-Write Active Pill */}
