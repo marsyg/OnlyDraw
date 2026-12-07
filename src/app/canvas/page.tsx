@@ -29,6 +29,12 @@ import { useCanvasPointerEvents } from '@/hooks/useCanvasPointerEvents';
 import { useCanvasActions } from '@/hooks/useCanvasActions';
 import { useCanvasCollaboration } from '@/hooks/useCanvasCollaboration';
 import AgentSidebar from '@/component/AgentSidebar';
+import {
+  LINED_SPACING,
+  CURSIVE_BAND_HEIGHT,
+  CURSIVE_MIDLINE_RATIO,
+  CURSIVE_BASELINE_RATIO,
+} from '@/lib/ink/guideAlign';
 import { Users, X } from 'lucide-react';
 
 export default function App() {
@@ -74,6 +80,8 @@ export default function App() {
     penPreset,
     stabilizerLevel,
     showWritingGuides,
+    writingGuideStyle,
+    autoAlignToGuides,
     agentState,
     cancelAgent,
     toggleAgentSidebar,
@@ -184,6 +192,8 @@ export default function App() {
     arrowRouting,
     penPreset,
     stabilizerLevel,
+    writingGuideStyle,
+    autoAlignToGuides,
     isTouchDevice,
     editingTextElementRef: textEditing.editingTextElementRef,
     finishEditingTextRef: textEditing.finishEditingTextRef,
@@ -297,23 +307,61 @@ export default function App() {
       }
     }
 
-    // Optional ruled writing guides to keep mouse/trackpad handwriting level
-    if (showWritingGuides) {
-      let lineSpacing = 44 * cam.scale;
-      while (lineSpacing < 24) lineSpacing *= 2;
-      while (lineSpacing > 140) lineSpacing /= 2;
-      const lineOffsetY = ((cam.y % lineSpacing) + lineSpacing) % lineSpacing;
-      ctx.save();
-      ctx.strokeStyle = isDark ? 'rgba(96, 165, 250, 0.14)' : 'rgba(37, 99, 235, 0.12)';
-      ctx.lineWidth = 1;
-      for (let ly = lineOffsetY; ly < viewHeight; ly += lineSpacing) {
-        const py = Math.round(ly) + 0.5;
-        ctx.beginPath();
-        ctx.moveTo(0, py);
-        ctx.lineTo(viewWidth, py);
-        ctx.stroke();
+    // Optional ruled / 3-line cursive writing guides matched 1:1 to world guideAlign metrics
+    const activeGuideStyle = writingGuideStyle !== 'off' ? writingGuideStyle : (showWritingGuides ? 'lined' : 'off');
+    if (activeGuideStyle === 'lined') {
+      const lineSpacing = LINED_SPACING * cam.scale;
+      if (lineSpacing >= 12) {
+        const lineOffsetY = ((cam.y % lineSpacing) + lineSpacing) % lineSpacing;
+        ctx.save();
+        ctx.strokeStyle = isDark ? 'rgba(96, 165, 250, 0.16)' : 'rgba(37, 99, 235, 0.14)';
+        ctx.lineWidth = 1;
+        for (let ly = lineOffsetY; ly < viewHeight; ly += lineSpacing) {
+          const py = Math.round(ly) + 0.5;
+          ctx.beginPath();
+          ctx.moveTo(0, py);
+          ctx.lineTo(viewWidth, py);
+          ctx.stroke();
+        }
+        ctx.restore();
       }
-      ctx.restore();
+    } else if (activeGuideStyle === 'cursive') {
+      const bandHeight = CURSIVE_BAND_HEIGHT * cam.scale;
+      if (bandHeight >= 18) {
+        const bandOffsetY = ((cam.y % bandHeight) + bandHeight) % bandHeight;
+        ctx.save();
+        ctx.lineWidth = 1;
+        for (let by = bandOffsetY - bandHeight; by < viewHeight + bandHeight; by += bandHeight) {
+          const ascY = Math.round(by) + 0.5;
+          const midY = Math.round(by + bandHeight * CURSIVE_MIDLINE_RATIO) + 0.5;
+          const baseY = Math.round(by + bandHeight * CURSIVE_BASELINE_RATIO) + 0.5;
+
+          // Ascender top line
+          ctx.setLineDash([]);
+          ctx.strokeStyle = isDark ? 'rgba(96, 165, 250, 0.10)' : 'rgba(37, 99, 235, 0.09)';
+          ctx.beginPath();
+          ctx.moveTo(0, ascY);
+          ctx.lineTo(viewWidth, ascY);
+          ctx.stroke();
+
+          // Dashed x-height midline
+          ctx.setLineDash([4, 4]);
+          ctx.strokeStyle = isDark ? 'rgba(96, 165, 250, 0.18)' : 'rgba(37, 99, 235, 0.16)';
+          ctx.beginPath();
+          ctx.moveTo(0, midY);
+          ctx.lineTo(viewWidth, midY);
+          ctx.stroke();
+
+          // Solid cursive baseline
+          ctx.setLineDash([]);
+          ctx.strokeStyle = isDark ? 'rgba(96, 165, 250, 0.28)' : 'rgba(37, 99, 235, 0.25)';
+          ctx.beginPath();
+          ctx.moveTo(0, baseY);
+          ctx.lineTo(viewWidth, baseY);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
     }
 
     // Apply camera transform
@@ -502,7 +550,7 @@ export default function App() {
     }
 
     ctx.restore();
-  }, [isDark, showWritingGuides, yElement, selectedYElement, selectedElementIds, bound, pointerEvents, textEditing]);
+  }, [isDark, showWritingGuides, writingGuideStyle, yElement, selectedYElement, selectedElementIds, bound, pointerEvents, textEditing]);
 
   const scheduleRender = useCallback(() => {
     if (animationFrameIdRef.current) cancelAnimationFrame(animationFrameIdRef.current);
@@ -651,7 +699,7 @@ export default function App() {
 
   useEffect(() => {
     scheduleRender();
-  }, [showWritingGuides, scheduleRender]);
+  }, [showWritingGuides, writingGuideStyle, scheduleRender]);
 
   // 8. Lifecycle & Event Listeners
   useEffect(() => {
@@ -844,6 +892,8 @@ export default function App() {
         }}
         onAlign={actions.handleAlign}
         onConvertHandwriting={actions.handleConvertHandwritingToText}
+        onTidyCursive={actions.handleTidyCursive}
+        onAlignToGuides={actions.handleAlignToGuides}
       />
 
       {/* Glide-to-Write Active Pill */}

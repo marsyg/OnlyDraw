@@ -13,6 +13,8 @@ import {
   Edit3,
   Sparkles,
   Loader2,
+  Wand2,
+  AlignHorizontalJustifyStart,
 } from 'lucide-react';
 import canvasDoc, { LOCAL_ORIGIN } from '@/Store/yjs-store';
 import * as Y from 'yjs';
@@ -118,6 +120,8 @@ interface RoughSketchToolboxProps {
   onEditText?: () => void;
   onAlign?: (type: 'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom' | 'distribute-h' | 'distribute-v') => void;
   onConvertHandwriting?: () => Promise<{ ok: boolean; error?: string }>;
+  onTidyCursive?: () => void;
+  onAlignToGuides?: () => void;
 }
 
 export default function RoughSketchToolbox({
@@ -129,6 +133,8 @@ export default function RoughSketchToolbox({
   onEditText,
   onAlign,
   onConvertHandwriting,
+  onTidyCursive,
+  onAlignToGuides,
 }: RoughSketchToolboxProps) {
   const [isPanelOpen, setIsPanelOpen] = useState(true);
   const [showAdvanced, setShowAdvanced] = useState(false);
@@ -145,8 +151,27 @@ export default function RoughSketchToolbox({
     rotation, setRotation, rotationAxis, setRotationAxis, selectedYElement, selectedElementIds,
     fontSize, setFontSize, fontFamily, setFontFamily, textAlign, setTextAlign,
     arrowRouting, setArrowRouting,
-    penPreset, setPenPreset, stabilizerLevel, setStabilizerLevel, showWritingGuides, setShowWritingGuides,
+    penPreset, setPenPreset, stabilizerLevel, setStabilizerLevel,
+    writingGuideStyle, setWritingGuideStyle,
+    autoAlignToGuides, setAutoAlignToGuides,
+    camera, setCamera,
   } = useAppStore();
+
+  const setWritingZoom = useCallback(
+    (targetScale: number) => {
+      if (typeof window === 'undefined') return;
+      const cx = window.innerWidth / 2;
+      const cy = window.innerHeight / 2;
+      const ratio = targetScale / Math.max(0.05, camera.scale);
+      setCamera({
+        x: cx - ratio * (cx - camera.x),
+        y: cy - ratio * (cy - camera.y),
+        scale: targetScale,
+      });
+      window.dispatchEvent(new CustomEvent('canvas:redraw'));
+    },
+    [camera, setCamera]
+  );
 
   const colorRef = useRef<HTMLInputElement | null>(null);
 
@@ -568,30 +593,62 @@ export default function RoughSketchToolbox({
                     )}
                   </div>
 
-                  {/* Handwriting -> Text Conversion */}
-                  {hasFreehandSelected && onConvertHandwriting && (
-                    <div className="space-y-1">
-                      <button
-                        disabled={isConvertingInk}
-                        onClick={async () => {
-                          setConvertError(null);
-                          setIsConvertingInk(true);
-                          const res = await onConvertHandwriting();
-                          setIsConvertingInk(false);
-                          if (!res.ok && res.error) {
-                            setConvertError(res.error);
-                          }
-                        }}
-                        className="w-full py-1.5 px-2.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white rounded-lg text-[11px] font-semibold flex items-center justify-center gap-1.5 shadow-sm transition-colors"
-                        title="Transcribe selected handwriting into a clean Text element"
-                      >
-                        {isConvertingInk ? (
-                          <Loader2 size={13} className="animate-spin" />
-                        ) : (
-                          <Sparkles size={13} />
+                  {/* Handwriting / Cursive Actions */}
+                  {hasFreehandSelected && (onTidyCursive || onAlignToGuides || onConvertHandwriting) && (
+                    <div className="space-y-1.5">
+                      <div className="flex gap-1.5">
+                        {onTidyCursive && (
+                          <button
+                            onClick={onTidyCursive}
+                            className={`flex-1 py-1.5 px-2 rounded-lg text-[11px] font-semibold border flex items-center justify-center gap-1 transition-colors ${
+                              isDark
+                                ? 'bg-zinc-800 hover:bg-zinc-700 border-zinc-700 text-zinc-100'
+                                : 'bg-zinc-100 hover:bg-zinc-200 border-zinc-200 text-zinc-800'
+                            }`}
+                            title="Straighten baseline, unify slant, and smooth cursive loops"
+                          >
+                            <Wand2 size={12} className="text-blue-500" />
+                            <span>Tidy</span>
+                          </button>
                         )}
-                        <span>{isConvertingInk ? 'Converting...' : 'Handwriting to Text'}</span>
-                      </button>
+                        {onAlignToGuides && (
+                          <button
+                            onClick={onAlignToGuides}
+                            className={`flex-1 py-1.5 px-2 rounded-lg text-[11px] font-semibold border flex items-center justify-center gap-1 transition-colors ${
+                              isDark
+                                ? 'bg-zinc-800 hover:bg-zinc-700 border-zinc-700 text-zinc-100'
+                                : 'bg-zinc-100 hover:bg-zinc-200 border-zinc-200 text-zinc-800'
+                            }`}
+                            title="Snap selected words to guide rules, level tilt, and make sentence height uniform"
+                          >
+                            <AlignHorizontalJustifyStart size={12} className="text-emerald-500" />
+                            <span>Align Lines</span>
+                          </button>
+                        )}
+                        {onConvertHandwriting && (
+                          <button
+                            disabled={isConvertingInk}
+                            onClick={async () => {
+                              setConvertError(null);
+                              setIsConvertingInk(true);
+                              const res = await onConvertHandwriting();
+                              setIsConvertingInk(false);
+                              if (!res.ok && res.error) {
+                                setConvertError(res.error);
+                              }
+                            }}
+                            className="flex-1 py-1.5 px-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white rounded-lg text-[11px] font-semibold flex items-center justify-center gap-1 shadow-sm transition-colors"
+                            title="Transcribe selected handwriting into a clean Text element"
+                          >
+                            {isConvertingInk ? (
+                              <Loader2 size={12} className="animate-spin" />
+                            ) : (
+                              <Sparkles size={12} />
+                            )}
+                            <span>{isConvertingInk ? '...' : 'To Text'}</span>
+                          </button>
+                        )}
+                      </div>
                       {convertError && (
                         <p className="text-[10px] text-rose-500 leading-snug">{convertError}</p>
                       )}
@@ -892,7 +949,7 @@ export default function RoughSketchToolbox({
                           <span className={`font-semibold ${labelColor}`}>Pen Style</span>
                           <span className={`font-mono text-[10px] uppercase ${mutedColor}`}>{activePenPreset}</span>
                         </div>
-                        <div className="grid grid-cols-3 gap-1">
+                        <div className="grid grid-cols-2 gap-1">
                           {PEN_PRESETS.map((preset) => (
                             <button
                               key={preset.id}
@@ -908,6 +965,34 @@ export default function RoughSketchToolbox({
                               }`}
                             >
                               {preset.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      {/* Zero-Drift Writing Zoom */}
+                      <div className="space-y-1.5">
+                        <div className="flex justify-between items-center text-[11px]">
+                          <span className={`font-semibold ${labelColor}`}>Writing Zoom</span>
+                          <span className={`font-mono text-[10px] ${mutedColor}`}>{Math.round(camera.scale * 100)}%</span>
+                        </div>
+                        <div className="grid grid-cols-3 gap-1">
+                          {([
+                            { val: 1, label: '100% (1×)' },
+                            { val: 1.5, label: '150% (1.5×)' },
+                            { val: 2, label: '200% (2×)' },
+                          ] as const).map((z) => (
+                            <button
+                              key={z.val}
+                              onClick={() => setWritingZoom(z.val)}
+                              title="Zoom canvas for finer control with zero cursor drift"
+                              className={`py-1 text-[10px] rounded border font-medium transition-colors ${
+                                Math.abs(camera.scale - z.val) < 0.08
+                                  ? 'bg-blue-600 text-white border-blue-500 shadow-sm'
+                                  : btnBase
+                              }`}
+                            >
+                              {z.label}
                             </button>
                           ))}
                         </div>
@@ -941,22 +1026,49 @@ export default function RoughSketchToolbox({
                         </div>
                       </div>
 
-                      {/* Writing Guides + Glide-to-Write hint */}
-                      <div className="flex items-center justify-between gap-2 pt-0.5">
-                        <button
-                          onClick={() => setShowWritingGuides(!showWritingGuides)}
-                          className={`flex-1 py-1.5 px-2 text-[10px] rounded border font-medium transition-colors ${
-                            showWritingGuides
-                              ? 'bg-blue-600 text-white border-blue-500 shadow-sm'
-                              : btnBase
-                          }`}
-                          title="Show faint horizontal ruled lines to keep handwriting level"
-                        >
-                          {showWritingGuides ? 'Writing Lines: On' : 'Writing Lines: Off'}
-                        </button>
+                      {/* Writing Guides (Off / Lined / 3-Line Cursive) */}
+                      <div className="space-y-1.5">
+                        <div className="flex justify-between items-center text-[11px]">
+                          <span className={`font-semibold ${labelColor}`}>Writing Guides</span>
+                          <span className={`font-mono text-[10px] uppercase ${mutedColor}`}>{writingGuideStyle}</span>
+                        </div>
+                        <div className="grid grid-cols-3 gap-1">
+                          {([
+                            { id: 'off', label: 'Off' },
+                            { id: 'lined', label: 'Lined' },
+                            { id: 'cursive', label: '3-Line' },
+                          ] as const).map((g) => (
+                            <button
+                              key={g.id}
+                              onClick={() => setWritingGuideStyle(g.id)}
+                              title="Show horizontal writing guides to keep cursive level and proportional"
+                              className={`py-1 text-[10px] rounded border font-medium transition-colors ${
+                                writingGuideStyle === g.id
+                                  ? 'bg-blue-600 text-white border-blue-500 shadow-sm'
+                                  : btnBase
+                              }`}
+                            >
+                              {g.label}
+                            </button>
+                          ))}
+                        </div>
+                        {writingGuideStyle !== 'off' && (
+                          <button
+                            onClick={() => setAutoAlignToGuides(!autoAlignToGuides)}
+                            className={`w-full py-1 px-2 text-[10px] rounded border font-medium transition-colors ${
+                              autoAlignToGuides
+                                ? 'bg-emerald-600 text-white border-emerald-500 shadow-sm'
+                                : btnBase
+                            }`}
+                            title="Automatically snap each finished word onto the nearest guide line"
+                          >
+                            {autoAlignToGuides ? 'Auto-Snap to Lines: On' : 'Auto-Snap to Lines: Off'}
+                          </button>
+                        )}
                       </div>
+
                       <p className={`text-[10px] leading-snug ${mutedColor}`}>
-                        Tip: Hold <kbd className="px-1 py-0.5 rounded border border-zinc-400/40 font-mono">W</kbd> while moving to write on a trackpad without holding click.
+                        Tip: Hold <kbd className="px-1 py-0.5 rounded border border-zinc-400/40 font-mono">W</kbd> while moving to write without pressing down on a trackpad.
                       </p>
                     </div>
                   )}

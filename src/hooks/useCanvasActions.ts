@@ -14,6 +14,10 @@ import { handleUndo, handleRedo } from '@/lib/helperfunc/undo-redo';
 import { DrawElements } from '@/lib/utils/drawingUtility/drawElement';
 import { createTextElement } from '@/lib/createTextElement';
 import { rasterizeFreehandToDataUrl } from '@/lib/ink/rasterizeStrokes';
+import { beautifyCursiveStroke } from '@/lib/ink/cursive';
+import { alignWordGroupToGuide, clusterStrokesIntoWords } from '@/lib/ink/guideAlign';
+import { simplifyStrokeRDP, type StrokeTuple } from '@/lib/ink/oneEuroFilter';
+import { useAppStore } from '@/Store/store';
 import canvasDoc, { LOCAL_ORIGIN, UndoManager } from '@/Store/yjs-store';
 import { EditingTextState, ElementResizeSnapshot, MarqueeBox } from '@/types/canvas';
 
@@ -845,6 +849,190 @@ export function useCanvasActions({
     scheduleRender,
   ]);
 
+  const handleTidyCursive = useCallback(() => {
+    const targetIds =
+      selectedElementIds.length > 0
+        ? selectedElementIds
+        : selectedYElement
+          ? [String(selectedYElement.get('id') || '')]
+          : [];
+
+    const freehandEls: Y.Map<unknown>[] = [];
+    targetIds.forEach((id) => {
+      const el = yElement.get(id);
+      if (el && !el.get('isDeleted') && el.get('type') === elementType.Freehand) {
+        freehandEls.push(el);
+      }
+    });
+
+    if (freehandEls.length === 0) return;
+
+    const camScale = Math.max(0.1, camera.scale || 1);
+    doc.transact(() => {
+      freehandEls.forEach((el) => {
+        const originX = Number(el.get('x')) || 0;
+        const originY = Number(el.get('y')) || 0;
+        const ptsArr = el.get('points') as Y.Array<Y.Map<number>> | undefined;
+        if (!ptsArr || ptsArr.length < 3) return;
+
+        const worldPts: StrokeTuple[] = ptsArr.toArray().map((p) => [
+          originX + (Number(p.get('x')) || 0),
+          originY + (Number(p.get('y')) || 0),
+          Number(p.get('pressure') ?? 0.5),
+        ]);
+
+        const beautified = beautifyCursiveStroke(worldPts, {
+          straighten: true,
+          normalizeSlant: true,
+          nibShading: true,
+        });
+        const simplified =
+          beautified.length > 4
+            ? simplifyStrokeRDP(beautified, 0.22 / camScale)
+            : beautified;
+
+        let minX = Infinity;
+        let minY = Infinity;
+        let maxX = -Infinity;
+        let maxY = -Infinity;
+        for (const [px, py] of simplified) {
+          if (px < minX) minX = px;
+          if (py < minY) minY = py;
+          if (px > maxX) maxX = px;
+          if (py > maxY) maxY = py;
+        }
+
+        el.set('x', minX);
+        el.set('y', minY);
+        el.set('width', maxX - minX);
+        el.set('height', maxY - minY);
+        el.set('penPreset', 'cursive');
+        el.set('isStrokeComplete', true);
+
+        const nextPts = new canvasDoc.Y.Array<Y.Map<number>>();
+        simplified.forEach(([px, py, pressure]) => {
+          const pm = new Y.Map<number>();
+          pm.set('x', px - minX);
+          pm.set('y', py - minY);
+          pm.set('pressure', pressure);
+          nextPts.push([pm]);
+        });
+        el.set('points', nextPts);
+      });
+    }, LOCAL_ORIGIN);
+    UndoManager.stopCapturing();
+
+    if (selectedElementIds.length > 1) {
+      setBound(getCompoundBounds(selectedElementIds, yElement));
+    } else if (selectedYElement) {
+      setBound(getBounds({ element: selectedYElement }));
+    }
+    scheduleRender();
+  }, [
+    selectedElementIds,
+    selectedYElement,
+    yElement,
+    camera.scale,
+    doc,
+    setBound,
+    scheduleRender,
+  ]);
+
+  const handleAlignToGuides = useCallback(() => {
+    const targetIds =
+      selectedElementIds.length > 0
+        ? selectedElementIds
+        : selectedYElement
+          ? [String(selectedYElement.get('id') || '')]
+          : [];
+
+    const strokeItems: Array<{ item: Y.Map<unknown>; points: StrokeTuple[] }> = [];
+    targetIds.forEach((id) => {
+      const el = yElement.get(id);
+      if (!el || el.get('isDeleted') || el.get('type') !== elementType.Freehand) return;
+      const ox = Number(el.get('x')) || 0;
+      const oy = Number(el.get('y')) || 0;
+      const ptsArr = el.get('points') as Y.Array<Y.Map<number>> | undefined;
+      if (!ptsArr || ptsArr.length === 0) return;
+
+      strokeItems.push({
+        item: el,
+        points: ptsArr.toArray().map((p) => [
+          ox + (Number(p.get('x')) || 0),
+          oy + (Number(p.get('y')) || 0),
+          Number(p.get('pressure') ?? 0.5),
+        ]),
+      });
+    });
+
+    if (strokeItems.length === 0) return;
+
+    const guideStyle = useAppStore.getState().writingGuideStyle;
+    const effectiveGuide = guideStyle === 'off' ? 'cursive' : guideStyle;
+    const wordClusters = clusterStrokesIntoWords(strokeItems);
+
+    doc.transact(() => {
+      wordClusters.forEach((cluster) => {
+        const alignedStrokes = alignWordGroupToGuide(
+          cluster.map((c) => c.points),
+          effectiveGuide,
+          {
+            straighten: true,
+            normalizeHeight: true,
+            normalizeSlant: true,
+          }
+        );
+
+        cluster.forEach((entry, idx) => {
+          const nextPts = alignedStrokes[idx];
+          if (!nextPts || nextPts.length === 0) return;
+
+          let minX = Infinity;
+          let minY = Infinity;
+          let maxX = -Infinity;
+          let maxY = -Infinity;
+          for (const [px, py] of nextPts) {
+            if (px < minX) minX = px;
+            if (py < minY) minY = py;
+            if (px > maxX) maxX = px;
+            if (py > maxY) maxY = py;
+          }
+
+          entry.item.set('x', minX);
+          entry.item.set('y', minY);
+          entry.item.set('width', maxX - minX);
+          entry.item.set('height', maxY - minY);
+          entry.item.set('isStrokeComplete', true);
+
+          const yPts = new canvasDoc.Y.Array<Y.Map<number>>();
+          nextPts.forEach(([px, py, pressure]) => {
+            const pm = new Y.Map<number>();
+            pm.set('x', px - minX);
+            pm.set('y', py - minY);
+            pm.set('pressure', pressure);
+            yPts.push([pm]);
+          });
+          entry.item.set('points', yPts);
+        });
+      });
+    }, LOCAL_ORIGIN);
+    UndoManager.stopCapturing();
+
+    if (selectedElementIds.length > 1) {
+      setBound(getCompoundBounds(selectedElementIds, yElement));
+    } else if (selectedYElement) {
+      setBound(getBounds({ element: selectedYElement }));
+    }
+    scheduleRender();
+  }, [
+    selectedElementIds,
+    selectedYElement,
+    yElement,
+    doc,
+    setBound,
+    scheduleRender,
+  ]);
+
   // Window paste listener
   useEffect(() => {
     const handleWindowPaste = (e: ClipboardEvent) => {
@@ -909,6 +1097,8 @@ export function useCanvasActions({
     handleUndoClick,
     handleRedoClick,
     handleConvertHandwritingToText,
+    handleTidyCursive,
+    handleAlignToGuides,
     insertTextElement,
     insertImageElement,
   };

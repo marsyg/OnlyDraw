@@ -69,6 +69,8 @@ export type AppState = {
   penPreset: PenPreset;
   stabilizerLevel: StabilizerLevel;
   showWritingGuides: boolean;
+  writingGuideStyle: 'off' | 'lined' | 'cursive';
+  autoAlignToGuides: boolean;
   clipboard: Record<string, unknown> | Record<string, unknown>[] | null;
   agentState: AgentState;
   isAgentSidebarOpen: boolean;
@@ -81,6 +83,8 @@ export type AppState = {
   setPenPreset: (preset: PenPreset) => void;
   setStabilizerLevel: (level: StabilizerLevel) => void;
   setShowWritingGuides: (show: boolean) => void;
+  setWritingGuideStyle: (style: 'off' | 'lined' | 'cursive') => void;
+  setAutoAlignToGuides: (auto: boolean) => void;
   setFontSize: (v: number) => void;
   setFontFamily: (v: string) => void;
   setTextAlign: (v: 'left' | 'center' | 'right') => void;
@@ -196,13 +200,25 @@ export const useAppStore = create<AppState>((set, get) => ({
   penPreset: 'pen',
   stabilizerLevel: 'medium',
   showWritingGuides: false,
+  writingGuideStyle: 'off',
+  autoAlignToGuides: true,
   camera: { x: 0, y: 0, scale: 1 },
   clipboard: null,
 
   setArrowRouting: (routing) => set({ arrowRouting: routing }),
   setPenPreset: (penPreset) => set({ penPreset }),
   setStabilizerLevel: (stabilizerLevel) => set({ stabilizerLevel }),
-  setShowWritingGuides: (showWritingGuides) => set({ showWritingGuides }),
+  setShowWritingGuides: (showWritingGuides) =>
+    set({
+      showWritingGuides,
+      writingGuideStyle: showWritingGuides ? 'lined' : 'off',
+    }),
+  setWritingGuideStyle: (writingGuideStyle) =>
+    set({
+      writingGuideStyle,
+      showWritingGuides: writingGuideStyle !== 'off',
+    }),
+  setAutoAlignToGuides: (autoAlignToGuides) => set({ autoAlignToGuides }),
   setFontSize: (v) => set({ fontSize: v }),
   setFontFamily: (v) => set({ fontFamily: v }),
   setTextAlign: (v) => set({ textAlign: v }),

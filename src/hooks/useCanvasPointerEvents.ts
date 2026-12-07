@@ -28,6 +28,15 @@ import {
   smoothCornerPreserving,
   type StabilizerLevel,
 } from '@/lib/ink/oneEuroFilter';
+import {
+  applyStickSlipGuard,
+  beautifyCursiveStroke,
+  trimClickImpactAndTail,
+} from '@/lib/ink/cursive';
+import {
+  autoAlignStrokeToGuides,
+  type WritingGuideStyle,
+} from '@/lib/ink/guideAlign';
 import type { PenPreset } from '@/lib/ink/presets';
 
 const getPointerPressure = (e: {
@@ -70,6 +79,8 @@ interface UseCanvasPointerEventsProps {
   arrowRouting?: 'straight' | 'curved' | 'angled';
   penPreset?: PenPreset;
   stabilizerLevel?: StabilizerLevel;
+  writingGuideStyle?: WritingGuideStyle;
+  autoAlignToGuides?: boolean;
   isTouchDevice: boolean;
   editingTextElementRef: React.MutableRefObject<EditingTextState | null>;
   finishEditingTextRef: React.MutableRefObject<() => void>;
@@ -114,6 +125,8 @@ export function useCanvasPointerEvents({
   arrowRouting,
   penPreset = 'pen',
   stabilizerLevel = 'medium',
+  writingGuideStyle = 'off',
+  autoAlignToGuides = true,
   isTouchDevice,
   editingTextElementRef,
   finishEditingTextRef,
@@ -146,6 +159,7 @@ export function useCanvasPointerEvents({
   const pendingGlideRef = useRef<boolean>(false);
   const oneEuroFilterRef = useRef<OneEuroFilter2D>(new OneEuroFilter2D());
   const lastPointerClientRef = useRef<{ clientX: number; clientY: number } | null>(null);
+  const rollingStepDistRef = useRef<number>(4);
 
   // Pan state
   const isPanningRef = useRef<boolean>(false);
@@ -322,6 +336,7 @@ export function useCanvasPointerEvents({
 
       oneEuroFilterRef.current.reset();
       oneEuroFilterRef.current.filter(sx, sy, timeStamp || performance.now(), stabilizerLevel);
+      rollingStepDistRef.current = 4 / Math.max(0.1, cam.scale);
       freehandPointsRef.current = [[startPoint[0], startPoint[1], pressure]];
       freehandBoundsRef.current = {
         minX: startPoint[0],
@@ -413,14 +428,51 @@ export function useCanvasPointerEvents({
 
     const rawPts = freehandPointsRef.current;
     const camScale = Math.max(0.1, cameraRef.current?.scale || 1);
-    const smoothed =
-      stabilizerLevel !== 'off' && rawPts.length >= 4
-        ? smoothCornerPreserving(rawPts, 1, 42)
-        : rawPts;
-    const finalized =
-      smoothed.length > 3
-        ? simplifyStrokeRDP(smoothed, 0.35 / camScale)
-        : smoothed;
+    const activePreset = (finishedEl.get('penPreset') as PenPreset | undefined) || penPreset;
+
+    let finalized: PointsFreeHand[];
+    if (activePreset === 'cursive' && rawPts.length >= 4) {
+      const beautified = beautifyCursiveStroke(rawPts, {
+        straighten: false,
+        normalizeSlant: false,
+        nibShading: true,
+      });
+      finalized =
+        beautified.length > 4
+          ? simplifyStrokeRDP(beautified, 0.22 / camScale)
+          : beautified;
+    } else {
+      const trimmed = rawPts.length >= 5 ? trimClickImpactAndTail(rawPts) : rawPts;
+      const smoothed =
+        stabilizerLevel !== 'off' && trimmed.length >= 4
+          ? smoothCornerPreserving(trimmed, 1, 42)
+          : trimmed;
+      finalized =
+        smoothed.length > 3
+          ? simplifyStrokeRDP(smoothed, 0.35 / camScale)
+          : smoothed;
+    }
+
+    if (autoAlignToGuides && writingGuideStyle !== 'off' && finalized.length >= 2) {
+      const finishedId = String(finishedEl.get('id') || '');
+      const existingStrokes: PointsFreeHand[][] = [];
+      yElement.forEach((otherEl, otherId) => {
+        if (otherId === finishedId || otherEl.get('isDeleted')) return;
+        if (otherEl.get('type') !== elementType.Freehand) return;
+        const ox = Number(otherEl.get('x')) || 0;
+        const oy = Number(otherEl.get('y')) || 0;
+        const ptsArr = otherEl.get('points') as Y.Array<Y.Map<number>> | undefined;
+        if (!ptsArr || ptsArr.length === 0) return;
+        existingStrokes.push(
+          ptsArr.toArray().map((p) => [
+            ox + (Number(p.get('x')) || 0),
+            oy + (Number(p.get('y')) || 0),
+            Number(p.get('pressure') ?? 0.5),
+          ])
+        );
+      });
+      finalized = autoAlignStrokeToGuides(finalized, existingStrokes, writingGuideStyle);
+    }
 
     let minX = Infinity;
     let minY = Infinity;
@@ -451,7 +503,7 @@ export function useCanvasPointerEvents({
       finishedEl.set('points', normalized);
     }, LOCAL_ORIGIN);
     scheduleRender();
-  }, [selectedYElement, cameraRef, stabilizerLevel, doc, scheduleRender]);
+  }, [selectedYElement, cameraRef, stabilizerLevel, penPreset, autoAlignToGuides, writingGuideStyle, yElement, doc, scheduleRender]);
 
   const startGlideStroke = useCallback(() => {
     if (
@@ -1186,6 +1238,8 @@ export function useCanvasPointerEvents({
             pressure?: number;
           }> = coalesced && coalesced.length > 0 ? coalesced : [e];
 
+          const activePreset = (activeDrawEl.get('penPreset') as PenPreset | undefined) || penPreset;
+
           const addedPoints: PointsFreeHand[] = [];
           for (let i = 0; i < samples.length; i++) {
             const sample = samples[i];
@@ -1193,17 +1247,44 @@ export function useCanvasPointerEvents({
 
             const screenX = rect ? sample.clientX - rect.left : sample.clientX;
             const screenY = rect ? sample.clientY - rect.top : sample.clientY;
+
             const [filteredSX, filteredSY] = oneEuroFilterRef.current.filter(
               screenX,
               screenY,
               sample.timeStamp || performance.now(),
               stabilizerLevel
             );
-            const wx = (filteredSX - cam.x) / cam.scale;
-            const wy = (filteredSY - cam.y) / cam.scale;
+            const rawWx = (filteredSX - cam.x) / cam.scale;
+            const rawWy = (filteredSY - cam.y) / cam.scale;
             const lastPt = freehandPointsRef.current[freehandPointsRef.current.length - 1];
+
+            // Clamp sudden static-friction stick-slip jumps from mousepad/trackpad
+            const guarded = applyStickSlipGuard(
+              lastPt,
+              rawWx,
+              rawWy,
+              rollingStepDistRef.current,
+              3.2,
+              14 / Math.max(0.1, cam.scale)
+            );
+            const wx = guarded.x;
+            const wy = guarded.y;
+
             if (shouldAcceptStrokePoint(lastPt, wx, wy, minWorldDist)) {
-              const ptTuple: PointsFreeHand = [wx, wy, getPointerPressure(sample)];
+              rollingStepDistRef.current =
+                rollingStepDistRef.current * 0.75 + guarded.stepDist * 0.25;
+
+              let pressure = getPointerPressure(sample);
+              if (activePreset === 'cursive' && lastPt) {
+                const segDx = wx - lastPt[0];
+                const segDy = wy - lastPt[1];
+                const segLen = Math.hypot(segDx, segDy);
+                if (segLen > 1e-4) {
+                  pressure = Math.max(0.26, Math.min(0.86, 0.54 + (segDy / segLen) * 0.25));
+                }
+              }
+
+              const ptTuple: PointsFreeHand = [wx, wy, pressure];
               freehandPointsRef.current.push(ptTuple);
               addedPoints.push(ptTuple);
             }
@@ -1487,6 +1568,7 @@ export function useCanvasPointerEvents({
       setIsDragging,
       isDrawing,
       stabilizerLevel,
+      penPreset,
       beginFreehandAtClient,
       canvasRef,
       doc,

@@ -67,21 +67,44 @@ This document logs every change made to fix those problems in OnlyDraw, explaine
 **Files:** `src/lib/ink/rasterizeStrokes.ts`, `src/app/api/handwriting/route.ts`, `src/hooks/useCanvasActions.ts`, `src/component/crazyToolbar.tsx`, `src/app/canvas/page.tsx`, `src/lib/ink/handwriting.test.ts`
 
 1. **One-click transcription for messy notes**
-   - Select one or more handwritten strokes and click **Handwriting to Text** in the left panel.
+   - Select one or more handwritten strokes and click **To Text** in the left panel.
    - The app draws only those selected strokes onto a clean, high-contrast white image (so it works accurately in both Light and Dark mode), sends it to `/api/handwriting` (using the configured Vision LLM via `NVIDIA_API_KEY` or `OPENROUTER_API_KEY`), and replaces the strokes with an editable text element at the same spot.
    - Pressing `Ctrl+Z` undoes the conversion in one step and restores your original handwriting.
+
+---
+
+### Part 5 — Cursive, Zero-Drift Writing Zoom & Guide-Rule Alignment
+**Files:** `src/lib/ink/cursive.ts`, `src/lib/ink/cursive.test.ts`, `src/lib/ink/guideAlign.ts`, `src/lib/ink/guideAlign.test.ts`, `src/lib/ink/presets.ts`, `src/Store/store.ts`, `src/hooks/useCanvasPointerEvents.ts`, `src/hooks/useCanvasActions.ts`, `src/component/crazyToolbar.tsx`, `src/app/canvas/page.tsx`
+
+Writing cursive on a mousepad or trackpad is hard because small hand movements cover many screen pixels, and surface friction causes sudden slips. We added these fixes:
+
+1. **Cursive Pen Style + Directional Nib Shading**
+   - Selecting **Cursive** under **Pen Style** makes upward strokes slightly thinner and downward strokes slightly fuller—like a fountain pen—while keeping tight loops (`e`, `a`, `o`) open instead of clogging shut.
+2. **Stick-Slip Friction Guard & Click/Tail Trimming**
+   - Clamps sudden single-frame jumps when your finger or mouse catches on a mousepad and then slides forward.
+   - Trims tiny accidental hooks from pressing down and stray flicks when lifting your finger off the pad.
+3. **Loop-Preserving Curve Smoothing (Savitzky-Golay + Catmull-Rom)**
+   - Smooths shaky curves without shrinking tall loops (`l`, `h`, `t`, `g`, `y`), then fits fluid curves through the stroke points.
+4. **Zero-Drift Writing Zoom (`1×`, `1.5×`, `2×`)**
+   - Instead of slowing down a virtual pointer (which drifts from your real OS cursor), **Writing Zoom** zooms the canvas cleanly so your cursor and ink stay 1:1 while your mousepad movement draws finer, steadier letters.
+5. **3-Line Cursive Guides + Auto-Snap to Lines**
+   - Under **Writing Guides**, choose **Lined** or **3-Line** (top ascender line, dashed x-height midline, solid baseline).
+   - With **Auto-Snap to Lines** turned on, each word snaps neatly onto the nearest guide line when you lift the pen—while leaving `i`-dots and `t`-bars attached above their letters and letting `g`/`y` tails hang below the line.
+6. **One-Click "Tidy" and "Align Lines"**
+   - Select any handwritten sentence and click **Align Lines** to cluster words, straighten uphill/downhill tilt, snap every word onto its guide line, normalize word heights to the guide band, and unify cursive slant (`Ctrl+Z` undoes in one step).
 
 ---
 
 ## Quick User Guide
 
 1. Press **`P`** to pick the Pencil tool.
-2. For small, clear writing with a mouse or trackpad:
-   - Choose **Fineliner** or **Ink Pen** under **Pen Style**.
-   - Keep **Stabilizer** on **Med** (or **Strong** if your mouse is jittery).
-   - Turn on **Writing Lines** if you want horizontal guide lines.
-3. On a laptop trackpad, **hold `W` and glide** instead of pressing the trackpad button down.
-4. To turn handwritten notes into typed text, select the strokes and click **Handwriting to Text**.
+2. For **print notes**: choose **Fineliner** or **Ink Pen**, keep **Stabilizer** on **Med**, and turn on **Lined** guides if helpful.
+3. For **cursive on a mousepad or trackpad**:
+   - Pick **Cursive** under **Pen Style**.
+   - Set **Writing Zoom** to **150% (1.5×)** or **200% (2×)** for finer control with zero cursor drift.
+   - Turn on **3-Line** guides (and **Auto-Snap to Lines**) so words stay level and proportional as you write.
+   - Optionally **hold `W` and glide** on a trackpad to write without pressing down.
+4. After writing, select your strokes and click **Tidy** (polish curves & slant), **Align Lines** (make the whole sentence uniform on the guide rules), or **To Text** (convert to typed text).
 
 ---
 
@@ -90,11 +113,13 @@ This document logs every change made to fix those problems in OnlyDraw, explaine
 | File | Responsibility |
 | :--- | :--- |
 | `src/lib/ink/oneEuroFilter.ts` | 1-Euro stabilizer, distance filter, corner-preserving smoothing, RDP point cleanup |
-| `src/lib/ink/presets.ts` | `Fineliner`, `Ink Pen`, and `Brush` options for `perfect-freehand` |
+| `src/lib/ink/cursive.ts` | Stick-slip guard, click/tail trim, Savitzky-Golay, Catmull-Rom, nib shading, baseline/slant cleanup |
+| `src/lib/ink/guideAlign.ts` | Word clustering (protecting dots/bars), descender-aware baseline detection, and guide-rule snapping |
+| `src/lib/ink/presets.ts` | `Fineliner`, `Ink Pen`, `Cursive`, and `Brush` options for `perfect-freehand` |
 | `src/lib/ink/rasterizeStrokes.ts` | Computes freehand selection bounds and renders strokes to a crisp PNG for OCR |
 | `src/app/api/handwriting/route.ts` | Backend API route that transcribes handwritten stroke images using a Vision LLM |
-| `src/hooks/useCanvasPointerEvents.ts` | Coalesced pointer capture, live stabilization, fast Yjs append, and `W` Glide-to-Write |
-| `src/hooks/useCanvasActions.ts` | `handleConvertHandwritingToText` action with single-step Undo support |
+| `src/hooks/useCanvasPointerEvents.ts` | Coalesced capture, 1-Euro + stick-slip guard, live auto-snap to guides, and `W` Glide-to-Write |
+| `src/hooks/useCanvasActions.ts` | `handleTidyCursive`, `handleAlignToGuides`, and `handleConvertHandwritingToText` with single-step Undo |
 | `src/lib/utils/drawingUtility/drawElement.ts` | Renders freehand strokes using the stroke's `penPreset` and completion state |
-| `src/component/crazyToolbar.tsx` | Pen Style, Stabilizer, Writing Lines, and Handwriting to Text controls |
-| `src/app/canvas/page.tsx` | Renders ruled writing lines and the active Glide-to-Write indicator |
+| `src/component/crazyToolbar.tsx` | Pen Style, Writing Zoom, Stabilizer, Writing Guides, Auto-Snap, Tidy, Align Lines, and To Text controls |
+| `src/app/canvas/page.tsx` | Renders ruled / 3-line cursive guides and the active Glide-to-Write badge |
