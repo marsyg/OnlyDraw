@@ -74,6 +74,9 @@ export default function App() {
     penPreset,
     stabilizerLevel,
     showWritingGuides,
+    writingGuideStyle,
+    pointerGain,
+    usePointerLock,
     agentState,
     cancelAgent,
     toggleAgentSidebar,
@@ -184,6 +187,8 @@ export default function App() {
     arrowRouting,
     penPreset,
     stabilizerLevel,
+    pointerGain,
+    usePointerLock,
     isTouchDevice,
     editingTextElementRef: textEditing.editingTextElementRef,
     finishEditingTextRef: textEditing.finishEditingTextRef,
@@ -297,8 +302,9 @@ export default function App() {
       }
     }
 
-    // Optional ruled writing guides to keep mouse/trackpad handwriting level
-    if (showWritingGuides) {
+    // Optional ruled / 3-line cursive writing guides to keep mouse/trackpad handwriting level
+    const activeGuideStyle = writingGuideStyle !== 'off' ? writingGuideStyle : (showWritingGuides ? 'lined' : 'off');
+    if (activeGuideStyle === 'lined') {
       let lineSpacing = 44 * cam.scale;
       while (lineSpacing < 24) lineSpacing *= 2;
       while (lineSpacing > 140) lineSpacing /= 2;
@@ -311,6 +317,43 @@ export default function App() {
         ctx.beginPath();
         ctx.moveTo(0, py);
         ctx.lineTo(viewWidth, py);
+        ctx.stroke();
+      }
+      ctx.restore();
+    } else if (activeGuideStyle === 'cursive') {
+      let bandHeight = 76 * cam.scale;
+      while (bandHeight < 48) bandHeight *= 2;
+      while (bandHeight > 220) bandHeight /= 2;
+      const bandOffsetY = ((cam.y % bandHeight) + bandHeight) % bandHeight;
+      ctx.save();
+      ctx.lineWidth = 1;
+      for (let by = bandOffsetY - bandHeight; by < viewHeight + bandHeight; by += bandHeight) {
+        const ascY = Math.round(by) + 0.5;
+        const midY = Math.round(by + bandHeight * 0.34) + 0.5;
+        const baseY = Math.round(by + bandHeight * 0.68) + 0.5;
+
+        // Ascender top line
+        ctx.setLineDash([]);
+        ctx.strokeStyle = isDark ? 'rgba(96, 165, 250, 0.10)' : 'rgba(37, 99, 235, 0.09)';
+        ctx.beginPath();
+        ctx.moveTo(0, ascY);
+        ctx.lineTo(viewWidth, ascY);
+        ctx.stroke();
+
+        // Dashed x-height midline
+        ctx.setLineDash([4, 4]);
+        ctx.strokeStyle = isDark ? 'rgba(96, 165, 250, 0.16)' : 'rgba(37, 99, 235, 0.15)';
+        ctx.beginPath();
+        ctx.moveTo(0, midY);
+        ctx.lineTo(viewWidth, midY);
+        ctx.stroke();
+
+        // Solid cursive baseline
+        ctx.setLineDash([]);
+        ctx.strokeStyle = isDark ? 'rgba(96, 165, 250, 0.24)' : 'rgba(37, 99, 235, 0.22)';
+        ctx.beginPath();
+        ctx.moveTo(0, baseY);
+        ctx.lineTo(viewWidth, baseY);
         ctx.stroke();
       }
       ctx.restore();
@@ -502,7 +545,31 @@ export default function App() {
     }
 
     ctx.restore();
-  }, [isDark, showWritingGuides, yElement, selectedYElement, selectedElementIds, bound, pointerEvents, textEditing]);
+
+    // Virtual pen nib indicator when Precision Gain / Pointer Lock is active
+    if (pointerEvents.virtualPenPosRef.current && pointerGain < 1) {
+      const [vx, vy] = pointerEvents.virtualPenPosRef.current;
+      ctx.save();
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.strokeStyle = '#2563eb';
+      ctx.fillStyle = 'rgba(37, 99, 235, 0.16)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(vx, vy, 7, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#2563eb';
+      ctx.beginPath();
+      ctx.arc(vx, vy, 2, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.font = '600 10px sans-serif';
+      ctx.fillStyle = isDark ? '#93c5fd' : '#1d4ed8';
+      ctx.fillText(`${pointerGain}×`, vx + 11, vy - 8);
+      ctx.restore();
+    }
+  }, [isDark, showWritingGuides, writingGuideStyle, pointerGain, yElement, selectedYElement, selectedElementIds, bound, pointerEvents, textEditing]);
 
   const scheduleRender = useCallback(() => {
     if (animationFrameIdRef.current) cancelAnimationFrame(animationFrameIdRef.current);
@@ -651,7 +718,7 @@ export default function App() {
 
   useEffect(() => {
     scheduleRender();
-  }, [showWritingGuides, scheduleRender]);
+  }, [showWritingGuides, writingGuideStyle, scheduleRender]);
 
   // 8. Lifecycle & Event Listeners
   useEffect(() => {
