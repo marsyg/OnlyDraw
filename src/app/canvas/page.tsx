@@ -29,6 +29,7 @@ import { useCanvasPointerEvents } from '@/hooks/useCanvasPointerEvents';
 import { useCanvasActions } from '@/hooks/useCanvasActions';
 import { useCanvasCollaboration } from '@/hooks/useCanvasCollaboration';
 import AgentSidebar from '@/component/AgentSidebar';
+import ZoomWritePad from '@/component/ZoomWritePad';
 import { Users, X } from 'lucide-react';
 
 export default function App() {
@@ -911,6 +912,7 @@ export default function App() {
         }}
         onAlign={actions.handleAlign}
         onConvertHandwriting={actions.handleConvertHandwritingToText}
+        onTidyCursive={actions.handleTidyCursive}
       />
 
       {/* Glide-to-Write Active Pill */}
@@ -1229,6 +1231,9 @@ export default function App() {
           isDark={isDark}
         />
       )}
+
+      {/* Magnified Cursive Zoom-to-Write Pad */}
+      <ZoomWritePad isDark={isDark} onCanvasRedraw={scheduleRender} />
 
       {/* Collapsible Right-Side AI Canvas Agent Sidebar */}
       <AgentSidebar

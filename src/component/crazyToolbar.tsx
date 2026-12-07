@@ -13,6 +13,8 @@ import {
   Edit3,
   Sparkles,
   Loader2,
+  Wand2,
+  ZoomIn,
 } from 'lucide-react';
 import canvasDoc, { LOCAL_ORIGIN } from '@/Store/yjs-store';
 import * as Y from 'yjs';
@@ -118,6 +120,7 @@ interface RoughSketchToolboxProps {
   onEditText?: () => void;
   onAlign?: (type: 'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom' | 'distribute-h' | 'distribute-v') => void;
   onConvertHandwriting?: () => Promise<{ ok: boolean; error?: string }>;
+  onTidyCursive?: () => void;
 }
 
 export default function RoughSketchToolbox({
@@ -129,6 +132,7 @@ export default function RoughSketchToolbox({
   onEditText,
   onAlign,
   onConvertHandwriting,
+  onTidyCursive,
 }: RoughSketchToolboxProps) {
   const [isPanelOpen, setIsPanelOpen] = useState(true);
   const [showAdvanced, setShowAdvanced] = useState(false);
@@ -145,7 +149,10 @@ export default function RoughSketchToolbox({
     rotation, setRotation, rotationAxis, setRotationAxis, selectedYElement, selectedElementIds,
     fontSize, setFontSize, fontFamily, setFontFamily, textAlign, setTextAlign,
     arrowRouting, setArrowRouting,
-    penPreset, setPenPreset, stabilizerLevel, setStabilizerLevel, showWritingGuides, setShowWritingGuides,
+    penPreset, setPenPreset, stabilizerLevel, setStabilizerLevel,
+    writingGuideStyle, setWritingGuideStyle,
+    pointerGain, setPointerGain,
+    isZoomWriteOpen, setIsZoomWriteOpen,
   } = useAppStore();
 
   const colorRef = useRef<HTMLInputElement | null>(null);
@@ -568,30 +575,48 @@ export default function RoughSketchToolbox({
                     )}
                   </div>
 
-                  {/* Handwriting -> Text Conversion */}
-                  {hasFreehandSelected && onConvertHandwriting && (
-                    <div className="space-y-1">
-                      <button
-                        disabled={isConvertingInk}
-                        onClick={async () => {
-                          setConvertError(null);
-                          setIsConvertingInk(true);
-                          const res = await onConvertHandwriting();
-                          setIsConvertingInk(false);
-                          if (!res.ok && res.error) {
-                            setConvertError(res.error);
-                          }
-                        }}
-                        className="w-full py-1.5 px-2.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white rounded-lg text-[11px] font-semibold flex items-center justify-center gap-1.5 shadow-sm transition-colors"
-                        title="Transcribe selected handwriting into a clean Text element"
-                      >
-                        {isConvertingInk ? (
-                          <Loader2 size={13} className="animate-spin" />
-                        ) : (
-                          <Sparkles size={13} />
+                  {/* Handwriting / Cursive Actions */}
+                  {hasFreehandSelected && (onTidyCursive || onConvertHandwriting) && (
+                    <div className="space-y-1.5">
+                      <div className="flex gap-1.5">
+                        {onTidyCursive && (
+                          <button
+                            onClick={onTidyCursive}
+                            className={`flex-1 py-1.5 px-2 rounded-lg text-[11px] font-semibold border flex items-center justify-center gap-1.5 transition-colors ${
+                              isDark
+                                ? 'bg-zinc-800 hover:bg-zinc-700 border-zinc-700 text-zinc-100'
+                                : 'bg-zinc-100 hover:bg-zinc-200 border-zinc-200 text-zinc-800'
+                            }`}
+                            title="Straighten baseline, unify slant, and smooth cursive loops"
+                          >
+                            <Wand2 size={13} className="text-blue-500" />
+                            <span>Tidy Cursive</span>
+                          </button>
                         )}
-                        <span>{isConvertingInk ? 'Converting...' : 'Handwriting to Text'}</span>
-                      </button>
+                        {onConvertHandwriting && (
+                          <button
+                            disabled={isConvertingInk}
+                            onClick={async () => {
+                              setConvertError(null);
+                              setIsConvertingInk(true);
+                              const res = await onConvertHandwriting();
+                              setIsConvertingInk(false);
+                              if (!res.ok && res.error) {
+                                setConvertError(res.error);
+                              }
+                            }}
+                            className="flex-1 py-1.5 px-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white rounded-lg text-[11px] font-semibold flex items-center justify-center gap-1.5 shadow-sm transition-colors"
+                            title="Transcribe selected handwriting into a clean Text element"
+                          >
+                            {isConvertingInk ? (
+                              <Loader2 size={13} className="animate-spin" />
+                            ) : (
+                              <Sparkles size={13} />
+                            )}
+                            <span>{isConvertingInk ? 'Converting...' : 'To Text'}</span>
+                          </button>
+                        )}
+                      </div>
                       {convertError && (
                         <p className="text-[10px] text-rose-500 leading-snug">{convertError}</p>
                       )}
@@ -892,7 +917,7 @@ export default function RoughSketchToolbox({
                           <span className={`font-semibold ${labelColor}`}>Pen Style</span>
                           <span className={`font-mono text-[10px] uppercase ${mutedColor}`}>{activePenPreset}</span>
                         </div>
-                        <div className="grid grid-cols-3 gap-1">
+                        <div className="grid grid-cols-2 gap-1">
                           {PEN_PRESETS.map((preset) => (
                             <button
                               key={preset.id}
@@ -908,6 +933,34 @@ export default function RoughSketchToolbox({
                               }`}
                             >
                               {preset.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      {/* Mousepad Precision Gain */}
+                      <div className="space-y-1.5">
+                        <div className="flex justify-between items-center text-[11px]">
+                          <span className={`font-semibold ${labelColor}`}>Mousepad Speed</span>
+                          <span className={`font-mono text-[10px] ${mutedColor}`}>{pointerGain}×</span>
+                        </div>
+                        <div className="grid grid-cols-3 gap-1">
+                          {([
+                            { val: 1, label: 'Normal (1×)' },
+                            { val: 0.55, label: 'Slow (0.55×)' },
+                            { val: 0.35, label: 'Fine (0.35×)' },
+                          ] as const).map((g) => (
+                            <button
+                              key={g.val}
+                              onClick={() => setPointerGain(g.val)}
+                              title="Slows cursor speed while writing so small mousepad movements draw steady cursive"
+                              className={`py-1 text-[10px] rounded border font-medium transition-colors ${
+                                pointerGain === g.val
+                                  ? 'bg-blue-600 text-white border-blue-500 shadow-sm'
+                                  : btnBase
+                              }`}
+                            >
+                              {g.label}
                             </button>
                           ))}
                         </div>
@@ -941,22 +994,50 @@ export default function RoughSketchToolbox({
                         </div>
                       </div>
 
-                      {/* Writing Guides + Glide-to-Write hint */}
-                      <div className="flex items-center justify-between gap-2 pt-0.5">
-                        <button
-                          onClick={() => setShowWritingGuides(!showWritingGuides)}
-                          className={`flex-1 py-1.5 px-2 text-[10px] rounded border font-medium transition-colors ${
-                            showWritingGuides
-                              ? 'bg-blue-600 text-white border-blue-500 shadow-sm'
-                              : btnBase
-                          }`}
-                          title="Show faint horizontal ruled lines to keep handwriting level"
-                        >
-                          {showWritingGuides ? 'Writing Lines: On' : 'Writing Lines: Off'}
-                        </button>
+                      {/* Writing Guides (Off / Lined / 3-Line Cursive) */}
+                      <div className="space-y-1.5">
+                        <div className="flex justify-between items-center text-[11px]">
+                          <span className={`font-semibold ${labelColor}`}>Writing Guides</span>
+                          <span className={`font-mono text-[10px] uppercase ${mutedColor}`}>{writingGuideStyle}</span>
+                        </div>
+                        <div className="grid grid-cols-3 gap-1">
+                          {([
+                            { id: 'off', label: 'Off' },
+                            { id: 'lined', label: 'Lined' },
+                            { id: 'cursive', label: '3-Line' },
+                          ] as const).map((g) => (
+                            <button
+                              key={g.id}
+                              onClick={() => setWritingGuideStyle(g.id)}
+                              title="Show horizontal writing guides to keep cursive level and proportional"
+                              className={`py-1 text-[10px] rounded border font-medium transition-colors ${
+                                writingGuideStyle === g.id
+                                  ? 'bg-blue-600 text-white border-blue-500 shadow-sm'
+                                  : btnBase
+                              }`}
+                            >
+                              {g.label}
+                            </button>
+                          ))}
+                        </div>
                       </div>
+
+                      {/* Magnified Zoom-to-Write Cursive Strip */}
+                      <button
+                        onClick={() => setIsZoomWriteOpen(!isZoomWriteOpen)}
+                        className={`w-full py-1.5 px-2.5 text-[10px] rounded-lg border font-semibold flex items-center justify-center gap-1.5 transition-colors ${
+                          isZoomWriteOpen
+                            ? 'bg-blue-600 text-white border-blue-500 shadow-sm'
+                            : btnBase
+                        }`}
+                        title="Open a magnified 2.5x writing pad with auto-advance for effortless cursive"
+                      >
+                        <ZoomIn size={12} />
+                        <span>{isZoomWriteOpen ? 'Close Zoom Pad' : 'Open Cursive Zoom Pad (2.5×)'}</span>
+                      </button>
+
                       <p className={`text-[10px] leading-snug ${mutedColor}`}>
-                        Tip: Hold <kbd className="px-1 py-0.5 rounded border border-zinc-400/40 font-mono">W</kbd> while moving to write on a trackpad without holding click.
+                        Tip: Hold <kbd className="px-1 py-0.5 rounded border border-zinc-400/40 font-mono">W</kbd> while moving to write without pressing down on a trackpad.
                       </p>
                     </div>
                   )}
