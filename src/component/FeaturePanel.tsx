@@ -97,6 +97,7 @@ const SHORTCUTS = [
   { keys: ['Hold W'], action: 'Glide-to-Write (write without clicking)' },
   { keys: ['Del'], action: 'Delete selected' },
   { keys: ['Double-Click', 'Arrow'], action: 'Label arrow' },
+  { keys: ['Ctrl', '/'], action: 'Toggle AI Agent sidebar' },
   { keys: ['Esc'], action: 'Cancel / Close' },
 ];
 

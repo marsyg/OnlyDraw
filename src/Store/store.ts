@@ -71,8 +71,11 @@ export type AppState = {
   showWritingGuides: boolean;
   clipboard: Record<string, unknown> | Record<string, unknown>[] | null;
   agentState: AgentState;
+  isAgentSidebarOpen: boolean;
   //actions
   setAgentState: (state: Partial<AgentState>) => void;
+  setIsAgentSidebarOpen: (open: boolean) => void;
+  toggleAgentSidebar: () => void;
   cancelAgent: () => void;
   setArrowRouting: (routing: 'straight' | 'curved' | 'angled') => void;
   setPenPreset: (preset: PenPreset) => void;
@@ -147,8 +150,12 @@ export const useAppStore = create<AppState>((set, get) => ({
     targetBbox: null,
     abortController: null,
   },
+  isAgentSidebarOpen: true,
   setAgentState: (state) =>
     set((prev) => ({ agentState: { ...prev.agentState, ...state } })),
+  setIsAgentSidebarOpen: (open) => set({ isAgentSidebarOpen: open }),
+  toggleAgentSidebar: () =>
+    set((state) => ({ isAgentSidebarOpen: !state.isAgentSidebarOpen })),
   cancelAgent: () => {
     const current = get().agentState;
     if (current.abortController) {
