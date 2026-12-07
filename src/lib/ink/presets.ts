@@ -1,6 +1,6 @@
 import type { StrokeOptions } from 'perfect-freehand';
 
-export type PenPreset = 'fineliner' | 'pen' | 'brush';
+export type PenPreset = 'fineliner' | 'pen' | 'cursive' | 'brush';
 
 export interface PenPresetMeta {
   id: PenPreset;
@@ -12,12 +12,17 @@ export const PEN_PRESETS: PenPresetMeta[] = [
   {
     id: 'fineliner',
     label: 'Fineliner',
-    description: 'Uniform ballpoint line — crispest for small mouse/trackpad text',
+    description: 'Uniform ballpoint line — crispest for small print text',
   },
   {
     id: 'pen',
     label: 'Ink Pen',
     description: 'Light natural ink taper without thinning away short letters',
+  },
+  {
+    id: 'cursive',
+    label: 'Cursive',
+    description: 'Directional nib shading + loop smoothing for flowing cursive',
   },
   {
     id: 'brush',
@@ -46,6 +51,21 @@ export function getFreehandStrokeOptions(params: {
       easing: (t: number) => t,
       start: { taper: 0, easing: (t: number) => t, cap: true },
       end: { taper: 0, easing: (t: number) => t, cap: true },
+      last,
+    };
+  }
+
+  if (preset === 'cursive') {
+    const size = Math.max(2, baseWidth * 1.85);
+    return {
+      size,
+      thinning: 0.42,
+      smoothing: 0.72,
+      streamline: 0.6,
+      simulatePressure: false,
+      easing: (t: number) => t,
+      start: { taper: 0, easing: (t: number) => t, cap: true },
+      end: { taper: Math.min(size * 1.5, params.pathLength * 0.1), easing: (t: number) => t, cap: true },
       last,
     };
   }
