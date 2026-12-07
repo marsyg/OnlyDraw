@@ -73,25 +73,25 @@ This document logs every change made to fix those problems in OnlyDraw, explaine
 
 ---
 
-### Part 5 — Cursive & Mousepad Precision Upgrades
-**Files:** `src/lib/ink/cursive.ts`, `src/lib/ink/cursive.test.ts`, `src/lib/ink/presets.ts`, `src/Store/store.ts`, `src/hooks/useCanvasPointerEvents.ts`, `src/component/ZoomWritePad.tsx`, `src/hooks/useCanvasActions.ts`, `src/component/crazyToolbar.tsx`, `src/app/canvas/page.tsx`
+### Part 5 — Cursive, Zero-Drift Writing Zoom & Guide-Rule Alignment
+**Files:** `src/lib/ink/cursive.ts`, `src/lib/ink/cursive.test.ts`, `src/lib/ink/guideAlign.ts`, `src/lib/ink/guideAlign.test.ts`, `src/lib/ink/presets.ts`, `src/Store/store.ts`, `src/hooks/useCanvasPointerEvents.ts`, `src/hooks/useCanvasActions.ts`, `src/component/crazyToolbar.tsx`, `src/app/canvas/page.tsx`
 
-Writing cursive on a mousepad or trackpad is extra hard because a tiny finger movement jumps many pixels on screen, and surface friction causes sudden slips. We added six targeted fixes:
+Writing cursive on a mousepad or trackpad is hard because small hand movements cover many screen pixels, and surface friction causes sudden slips. We added these fixes:
 
 1. **Cursive Pen Style + Directional Nib Shading**
-   - Selecting **Cursive** under **Pen Style** makes upward strokes slightly thinner and downward strokes slightly fuller—just like a fountain pen—while keeping tight loops (`e`, `a`, `o`) open instead of clogging shut.
+   - Selecting **Cursive** under **Pen Style** makes upward strokes slightly thinner and downward strokes slightly fuller—like a fountain pen—while keeping tight loops (`e`, `a`, `o`) open instead of clogging shut.
 2. **Stick-Slip Friction Guard & Click/Tail Trimming**
    - Clamps sudden single-frame jumps when your finger or mouse catches on a mousepad and then slides forward.
    - Trims tiny accidental hooks from pressing down and stray flicks when lifting your finger off the pad.
 3. **Loop-Preserving Curve Smoothing (Savitzky-Golay + Catmull-Rom)**
    - Smooths shaky curves without shrinking tall loops (`l`, `h`, `t`, `g`, `y`), then fits fluid curves through the stroke points.
-4. **Mousepad Speed Control (`1×`, `0.55×`, `0.35×`)**
-   - Slowing **Mousepad Speed** down to `0.55×` or `0.35×` uses pointer-lock precision scaling (with a live virtual pen ring on screen) so a big, comfortable hand movement draws small, steady cursive without hitting screen edges.
-5. **Cursive Zoom Pad (`2.5×` / `3.5×`) & 3-Line Guides**
-   - Clicking **Open Cursive Zoom Pad** opens a wide, magnified writing strip with 3-line cursive guides (top line, dashed midline, solid baseline). As you reach the right side, **Auto →** automatically slides the strip forward so you can write long cursive words effortlessly.
-   - Under **Writing Guides**, you can also turn on **3-Line** guides directly across the main canvas.
-6. **One-Click "Tidy Cursive"**
-   - Select any handwritten cursive strokes and click **Tidy Cursive** to level tilted baselines, gently unify letter slant, and smooth loops while keeping your real ink strokes (`Ctrl+Z` undoes in one step).
+4. **Zero-Drift Writing Zoom (`1×`, `1.5×`, `2×`)**
+   - Instead of slowing down a virtual pointer (which drifts from your real OS cursor), **Writing Zoom** zooms the canvas cleanly so your cursor and ink stay 1:1 while your mousepad movement draws finer, steadier letters.
+5. **3-Line Cursive Guides + Auto-Snap to Lines**
+   - Under **Writing Guides**, choose **Lined** or **3-Line** (top ascender line, dashed x-height midline, solid baseline).
+   - With **Auto-Snap to Lines** turned on, each word snaps neatly onto the nearest guide line when you lift the pen—while leaving `i`-dots and `t`-bars attached above their letters and letting `g`/`y` tails hang below the line.
+6. **One-Click "Tidy" and "Align Lines"**
+   - Select any handwritten sentence and click **Align Lines** to cluster words, straighten uphill/downhill tilt, snap every word onto its guide line, normalize word heights to the guide band, and unify cursive slant (`Ctrl+Z` undoes in one step).
 
 ---
 
@@ -101,10 +101,10 @@ Writing cursive on a mousepad or trackpad is extra hard because a tiny finger mo
 2. For **print notes**: choose **Fineliner** or **Ink Pen**, keep **Stabilizer** on **Med**, and turn on **Lined** guides if helpful.
 3. For **cursive on a mousepad or trackpad**:
    - Pick **Cursive** under **Pen Style**.
-   - Set **Mousepad Speed** to **0.55×** or **0.35×** (or open the **Cursive Zoom Pad** for large, easy writing).
-   - Turn on **3-Line** guides to keep tall and short letters proportional.
+   - Set **Writing Zoom** to **150% (1.5×)** or **200% (2×)** for finer control with zero cursor drift.
+   - Turn on **3-Line** guides (and **Auto-Snap to Lines**) so words stay level and proportional as you write.
    - Optionally **hold `W` and glide** on a trackpad to write without pressing down.
-4. After writing, select your strokes and click **Tidy Cursive** to straighten and polish your ink, or **To Text** to convert them into typed text.
+4. After writing, select your strokes and click **Tidy** (polish curves & slant), **Align Lines** (make the whole sentence uniform on the guide rules), or **To Text** (convert to typed text).
 
 ---
 
@@ -114,12 +114,12 @@ Writing cursive on a mousepad or trackpad is extra hard because a tiny finger mo
 | :--- | :--- |
 | `src/lib/ink/oneEuroFilter.ts` | 1-Euro stabilizer, distance filter, corner-preserving smoothing, RDP point cleanup |
 | `src/lib/ink/cursive.ts` | Stick-slip guard, click/tail trim, Savitzky-Golay, Catmull-Rom, nib shading, baseline/slant cleanup |
+| `src/lib/ink/guideAlign.ts` | Word clustering (protecting dots/bars), descender-aware baseline detection, and guide-rule snapping |
 | `src/lib/ink/presets.ts` | `Fineliner`, `Ink Pen`, `Cursive`, and `Brush` options for `perfect-freehand` |
 | `src/lib/ink/rasterizeStrokes.ts` | Computes freehand selection bounds and renders strokes to a crisp PNG for OCR |
 | `src/app/api/handwriting/route.ts` | Backend API route that transcribes handwritten stroke images using a Vision LLM |
-| `src/hooks/useCanvasPointerEvents.ts` | Coalesced capture, 1-Euro + stick-slip guard, precision gain mode, and `W` Glide-to-Write |
-| `src/component/ZoomWritePad.tsx` | Magnified 2.5× / 3.5× cursive writing pad with 3-line guides and auto-advance |
-| `src/hooks/useCanvasActions.ts` | `handleTidyCursive` and `handleConvertHandwritingToText` with single-step Undo |
+| `src/hooks/useCanvasPointerEvents.ts` | Coalesced capture, 1-Euro + stick-slip guard, live auto-snap to guides, and `W` Glide-to-Write |
+| `src/hooks/useCanvasActions.ts` | `handleTidyCursive`, `handleAlignToGuides`, and `handleConvertHandwritingToText` with single-step Undo |
 | `src/lib/utils/drawingUtility/drawElement.ts` | Renders freehand strokes using the stroke's `penPreset` and completion state |
-| `src/component/crazyToolbar.tsx` | Pen Style, Mousepad Speed, Stabilizer, Writing Guides, Zoom Pad, Tidy Cursive, and To Text controls |
-| `src/app/canvas/page.tsx` | Renders ruled / 3-line cursive guides, virtual pen ring, Zoom Pad, and Glide-to-Write badge |
+| `src/component/crazyToolbar.tsx` | Pen Style, Writing Zoom, Stabilizer, Writing Guides, Auto-Snap, Tidy, Align Lines, and To Text controls |
+| `src/app/canvas/page.tsx` | Renders ruled / 3-line cursive guides and the active Glide-to-Write badge |
