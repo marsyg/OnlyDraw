@@ -70,9 +70,7 @@ export type AppState = {
   stabilizerLevel: StabilizerLevel;
   showWritingGuides: boolean;
   writingGuideStyle: 'off' | 'lined' | 'cursive';
-  pointerGain: number;
-  usePointerLock: boolean;
-  isZoomWriteOpen: boolean;
+  autoAlignToGuides: boolean;
   clipboard: Record<string, unknown> | Record<string, unknown>[] | null;
   agentState: AgentState;
   isAgentSidebarOpen: boolean;
@@ -86,9 +84,7 @@ export type AppState = {
   setStabilizerLevel: (level: StabilizerLevel) => void;
   setShowWritingGuides: (show: boolean) => void;
   setWritingGuideStyle: (style: 'off' | 'lined' | 'cursive') => void;
-  setPointerGain: (gain: number) => void;
-  setUsePointerLock: (useLock: boolean) => void;
-  setIsZoomWriteOpen: (open: boolean) => void;
+  setAutoAlignToGuides: (auto: boolean) => void;
   setFontSize: (v: number) => void;
   setFontFamily: (v: string) => void;
   setTextAlign: (v: 'left' | 'center' | 'right') => void;
@@ -205,9 +201,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   stabilizerLevel: 'medium',
   showWritingGuides: false,
   writingGuideStyle: 'off',
-  pointerGain: 1,
-  usePointerLock: true,
-  isZoomWriteOpen: false,
+  autoAlignToGuides: true,
   camera: { x: 0, y: 0, scale: 1 },
   clipboard: null,
 
@@ -224,9 +218,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       writingGuideStyle,
       showWritingGuides: writingGuideStyle !== 'off',
     }),
-  setPointerGain: (pointerGain) => set({ pointerGain }),
-  setUsePointerLock: (usePointerLock) => set({ usePointerLock }),
-  setIsZoomWriteOpen: (isZoomWriteOpen) => set({ isZoomWriteOpen }),
+  setAutoAlignToGuides: (autoAlignToGuides) => set({ autoAlignToGuides }),
   setFontSize: (v) => set({ fontSize: v }),
   setFontFamily: (v) => set({ fontFamily: v }),
   setTextAlign: (v) => set({ textAlign: v }),

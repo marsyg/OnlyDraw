@@ -29,7 +29,12 @@ import { useCanvasPointerEvents } from '@/hooks/useCanvasPointerEvents';
 import { useCanvasActions } from '@/hooks/useCanvasActions';
 import { useCanvasCollaboration } from '@/hooks/useCanvasCollaboration';
 import AgentSidebar from '@/component/AgentSidebar';
-import ZoomWritePad from '@/component/ZoomWritePad';
+import {
+  LINED_SPACING,
+  CURSIVE_BAND_HEIGHT,
+  CURSIVE_MIDLINE_RATIO,
+  CURSIVE_BASELINE_RATIO,
+} from '@/lib/ink/guideAlign';
 import { Users, X } from 'lucide-react';
 
 export default function App() {
@@ -76,8 +81,7 @@ export default function App() {
     stabilizerLevel,
     showWritingGuides,
     writingGuideStyle,
-    pointerGain,
-    usePointerLock,
+    autoAlignToGuides,
     agentState,
     cancelAgent,
     toggleAgentSidebar,
@@ -188,8 +192,8 @@ export default function App() {
     arrowRouting,
     penPreset,
     stabilizerLevel,
-    pointerGain,
-    usePointerLock,
+    writingGuideStyle,
+    autoAlignToGuides,
     isTouchDevice,
     editingTextElementRef: textEditing.editingTextElementRef,
     finishEditingTextRef: textEditing.finishEditingTextRef,
@@ -303,61 +307,61 @@ export default function App() {
       }
     }
 
-    // Optional ruled / 3-line cursive writing guides to keep mouse/trackpad handwriting level
+    // Optional ruled / 3-line cursive writing guides matched 1:1 to world guideAlign metrics
     const activeGuideStyle = writingGuideStyle !== 'off' ? writingGuideStyle : (showWritingGuides ? 'lined' : 'off');
     if (activeGuideStyle === 'lined') {
-      let lineSpacing = 44 * cam.scale;
-      while (lineSpacing < 24) lineSpacing *= 2;
-      while (lineSpacing > 140) lineSpacing /= 2;
-      const lineOffsetY = ((cam.y % lineSpacing) + lineSpacing) % lineSpacing;
-      ctx.save();
-      ctx.strokeStyle = isDark ? 'rgba(96, 165, 250, 0.14)' : 'rgba(37, 99, 235, 0.12)';
-      ctx.lineWidth = 1;
-      for (let ly = lineOffsetY; ly < viewHeight; ly += lineSpacing) {
-        const py = Math.round(ly) + 0.5;
-        ctx.beginPath();
-        ctx.moveTo(0, py);
-        ctx.lineTo(viewWidth, py);
-        ctx.stroke();
+      const lineSpacing = LINED_SPACING * cam.scale;
+      if (lineSpacing >= 12) {
+        const lineOffsetY = ((cam.y % lineSpacing) + lineSpacing) % lineSpacing;
+        ctx.save();
+        ctx.strokeStyle = isDark ? 'rgba(96, 165, 250, 0.16)' : 'rgba(37, 99, 235, 0.14)';
+        ctx.lineWidth = 1;
+        for (let ly = lineOffsetY; ly < viewHeight; ly += lineSpacing) {
+          const py = Math.round(ly) + 0.5;
+          ctx.beginPath();
+          ctx.moveTo(0, py);
+          ctx.lineTo(viewWidth, py);
+          ctx.stroke();
+        }
+        ctx.restore();
       }
-      ctx.restore();
     } else if (activeGuideStyle === 'cursive') {
-      let bandHeight = 76 * cam.scale;
-      while (bandHeight < 48) bandHeight *= 2;
-      while (bandHeight > 220) bandHeight /= 2;
-      const bandOffsetY = ((cam.y % bandHeight) + bandHeight) % bandHeight;
-      ctx.save();
-      ctx.lineWidth = 1;
-      for (let by = bandOffsetY - bandHeight; by < viewHeight + bandHeight; by += bandHeight) {
-        const ascY = Math.round(by) + 0.5;
-        const midY = Math.round(by + bandHeight * 0.34) + 0.5;
-        const baseY = Math.round(by + bandHeight * 0.68) + 0.5;
+      const bandHeight = CURSIVE_BAND_HEIGHT * cam.scale;
+      if (bandHeight >= 18) {
+        const bandOffsetY = ((cam.y % bandHeight) + bandHeight) % bandHeight;
+        ctx.save();
+        ctx.lineWidth = 1;
+        for (let by = bandOffsetY - bandHeight; by < viewHeight + bandHeight; by += bandHeight) {
+          const ascY = Math.round(by) + 0.5;
+          const midY = Math.round(by + bandHeight * CURSIVE_MIDLINE_RATIO) + 0.5;
+          const baseY = Math.round(by + bandHeight * CURSIVE_BASELINE_RATIO) + 0.5;
 
-        // Ascender top line
-        ctx.setLineDash([]);
-        ctx.strokeStyle = isDark ? 'rgba(96, 165, 250, 0.10)' : 'rgba(37, 99, 235, 0.09)';
-        ctx.beginPath();
-        ctx.moveTo(0, ascY);
-        ctx.lineTo(viewWidth, ascY);
-        ctx.stroke();
+          // Ascender top line
+          ctx.setLineDash([]);
+          ctx.strokeStyle = isDark ? 'rgba(96, 165, 250, 0.10)' : 'rgba(37, 99, 235, 0.09)';
+          ctx.beginPath();
+          ctx.moveTo(0, ascY);
+          ctx.lineTo(viewWidth, ascY);
+          ctx.stroke();
 
-        // Dashed x-height midline
-        ctx.setLineDash([4, 4]);
-        ctx.strokeStyle = isDark ? 'rgba(96, 165, 250, 0.16)' : 'rgba(37, 99, 235, 0.15)';
-        ctx.beginPath();
-        ctx.moveTo(0, midY);
-        ctx.lineTo(viewWidth, midY);
-        ctx.stroke();
+          // Dashed x-height midline
+          ctx.setLineDash([4, 4]);
+          ctx.strokeStyle = isDark ? 'rgba(96, 165, 250, 0.18)' : 'rgba(37, 99, 235, 0.16)';
+          ctx.beginPath();
+          ctx.moveTo(0, midY);
+          ctx.lineTo(viewWidth, midY);
+          ctx.stroke();
 
-        // Solid cursive baseline
-        ctx.setLineDash([]);
-        ctx.strokeStyle = isDark ? 'rgba(96, 165, 250, 0.24)' : 'rgba(37, 99, 235, 0.22)';
-        ctx.beginPath();
-        ctx.moveTo(0, baseY);
-        ctx.lineTo(viewWidth, baseY);
-        ctx.stroke();
+          // Solid cursive baseline
+          ctx.setLineDash([]);
+          ctx.strokeStyle = isDark ? 'rgba(96, 165, 250, 0.28)' : 'rgba(37, 99, 235, 0.25)';
+          ctx.beginPath();
+          ctx.moveTo(0, baseY);
+          ctx.lineTo(viewWidth, baseY);
+          ctx.stroke();
+        }
+        ctx.restore();
       }
-      ctx.restore();
     }
 
     // Apply camera transform
@@ -546,31 +550,7 @@ export default function App() {
     }
 
     ctx.restore();
-
-    // Virtual pen nib indicator when Precision Gain / Pointer Lock is active
-    if (pointerEvents.virtualPenPosRef.current && pointerGain < 1) {
-      const [vx, vy] = pointerEvents.virtualPenPosRef.current;
-      ctx.save();
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.strokeStyle = '#2563eb';
-      ctx.fillStyle = 'rgba(37, 99, 235, 0.16)';
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.arc(vx, vy, 7, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-
-      ctx.fillStyle = '#2563eb';
-      ctx.beginPath();
-      ctx.arc(vx, vy, 2, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.font = '600 10px sans-serif';
-      ctx.fillStyle = isDark ? '#93c5fd' : '#1d4ed8';
-      ctx.fillText(`${pointerGain}×`, vx + 11, vy - 8);
-      ctx.restore();
-    }
-  }, [isDark, showWritingGuides, writingGuideStyle, pointerGain, yElement, selectedYElement, selectedElementIds, bound, pointerEvents, textEditing]);
+  }, [isDark, showWritingGuides, writingGuideStyle, yElement, selectedYElement, selectedElementIds, bound, pointerEvents, textEditing]);
 
   const scheduleRender = useCallback(() => {
     if (animationFrameIdRef.current) cancelAnimationFrame(animationFrameIdRef.current);
@@ -913,6 +893,7 @@ export default function App() {
         onAlign={actions.handleAlign}
         onConvertHandwriting={actions.handleConvertHandwritingToText}
         onTidyCursive={actions.handleTidyCursive}
+        onAlignToGuides={actions.handleAlignToGuides}
       />
 
       {/* Glide-to-Write Active Pill */}
@@ -1231,9 +1212,6 @@ export default function App() {
           isDark={isDark}
         />
       )}
-
-      {/* Magnified Cursive Zoom-to-Write Pad */}
-      <ZoomWritePad isDark={isDark} onCanvasRedraw={scheduleRender} />
 
       {/* Collapsible Right-Side AI Canvas Agent Sidebar */}
       <AgentSidebar

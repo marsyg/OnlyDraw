@@ -33,6 +33,10 @@ import {
   beautifyCursiveStroke,
   trimClickImpactAndTail,
 } from '@/lib/ink/cursive';
+import {
+  autoAlignStrokeToGuides,
+  type WritingGuideStyle,
+} from '@/lib/ink/guideAlign';
 import type { PenPreset } from '@/lib/ink/presets';
 
 const getPointerPressure = (e: {
@@ -75,8 +79,8 @@ interface UseCanvasPointerEventsProps {
   arrowRouting?: 'straight' | 'curved' | 'angled';
   penPreset?: PenPreset;
   stabilizerLevel?: StabilizerLevel;
-  pointerGain?: number;
-  usePointerLock?: boolean;
+  writingGuideStyle?: WritingGuideStyle;
+  autoAlignToGuides?: boolean;
   isTouchDevice: boolean;
   editingTextElementRef: React.MutableRefObject<EditingTextState | null>;
   finishEditingTextRef: React.MutableRefObject<() => void>;
@@ -121,8 +125,8 @@ export function useCanvasPointerEvents({
   arrowRouting,
   penPreset = 'pen',
   stabilizerLevel = 'medium',
-  pointerGain = 1,
-  usePointerLock = true,
+  writingGuideStyle = 'off',
+  autoAlignToGuides = true,
   isTouchDevice,
   editingTextElementRef,
   finishEditingTextRef,
@@ -155,9 +159,6 @@ export function useCanvasPointerEvents({
   const pendingGlideRef = useRef<boolean>(false);
   const oneEuroFilterRef = useRef<OneEuroFilter2D>(new OneEuroFilter2D());
   const lastPointerClientRef = useRef<{ clientX: number; clientY: number } | null>(null);
-  const virtualScreenRef = useRef<{ sx: number; sy: number } | null>(null);
-  const virtualPenPosRef = useRef<[number, number] | null>(null);
-  const rawLastClientRef = useRef<{ cx: number; cy: number } | null>(null);
   const rollingStepDistRef = useRef<number>(4);
 
   // Pan state
@@ -335,22 +336,7 @@ export function useCanvasPointerEvents({
 
       oneEuroFilterRef.current.reset();
       oneEuroFilterRef.current.filter(sx, sy, timeStamp || performance.now(), stabilizerLevel);
-      virtualScreenRef.current = { sx, sy };
-      rawLastClientRef.current = { cx: clientX, cy: clientY };
       rollingStepDistRef.current = 4 / Math.max(0.1, cam.scale);
-      if (pointerGain < 1) {
-        virtualPenPosRef.current = [sx, sy];
-        if (usePointerLock && typeof canvas.requestPointerLock === 'function' && !isGlideActiveRef.current) {
-          try {
-            const lockResult = canvas.requestPointerLock() as unknown as Promise<void> | undefined;
-            if (lockResult && typeof lockResult.catch === 'function') {
-              lockResult.catch(() => {});
-            }
-          } catch {}
-        }
-      } else {
-        virtualPenPosRef.current = null;
-      }
       freehandPointsRef.current = [[startPoint[0], startPoint[1], pressure]];
       freehandBoundsRef.current = {
         minX: startPoint[0],
@@ -424,8 +410,6 @@ export function useCanvasPointerEvents({
       opacity,
       hasShadow,
       penPreset,
-      pointerGain,
-      usePointerLock,
       doc,
       yElement,
       order,
@@ -437,19 +421,6 @@ export function useCanvasPointerEvents({
   );
 
   const finalizeActiveFreehand = useCallback(() => {
-    virtualPenPosRef.current = null;
-    virtualScreenRef.current = null;
-    rawLastClientRef.current = null;
-    if (
-      typeof document !== 'undefined' &&
-      canvasRef.current &&
-      document.pointerLockElement === canvasRef.current
-    ) {
-      try {
-        document.exitPointerLock?.();
-      } catch {}
-    }
-
     const finishedEl = activeFreehandElRef.current || selectedYElement;
     if (!finishedEl || finishedEl.get('type') !== elementType.Freehand || freehandPointsRef.current.length === 0) {
       return;
@@ -482,6 +453,27 @@ export function useCanvasPointerEvents({
           : smoothed;
     }
 
+    if (autoAlignToGuides && writingGuideStyle !== 'off' && finalized.length >= 2) {
+      const finishedId = String(finishedEl.get('id') || '');
+      const existingStrokes: PointsFreeHand[][] = [];
+      yElement.forEach((otherEl, otherId) => {
+        if (otherId === finishedId || otherEl.get('isDeleted')) return;
+        if (otherEl.get('type') !== elementType.Freehand) return;
+        const ox = Number(otherEl.get('x')) || 0;
+        const oy = Number(otherEl.get('y')) || 0;
+        const ptsArr = otherEl.get('points') as Y.Array<Y.Map<number>> | undefined;
+        if (!ptsArr || ptsArr.length === 0) return;
+        existingStrokes.push(
+          ptsArr.toArray().map((p) => [
+            ox + (Number(p.get('x')) || 0),
+            oy + (Number(p.get('y')) || 0),
+            Number(p.get('pressure') ?? 0.5),
+          ])
+        );
+      });
+      finalized = autoAlignStrokeToGuides(finalized, existingStrokes, writingGuideStyle);
+    }
+
     let minX = Infinity;
     let minY = Infinity;
     let maxX = -Infinity;
@@ -511,7 +503,7 @@ export function useCanvasPointerEvents({
       finishedEl.set('points', normalized);
     }, LOCAL_ORIGIN);
     scheduleRender();
-  }, [selectedYElement, cameraRef, stabilizerLevel, penPreset, canvasRef, doc, scheduleRender]);
+  }, [selectedYElement, cameraRef, stabilizerLevel, penPreset, autoAlignToGuides, writingGuideStyle, yElement, doc, scheduleRender]);
 
   const startGlideStroke = useCallback(() => {
     if (
@@ -1241,19 +1233,11 @@ export function useCanvasPointerEvents({
           const samples: Array<{
             clientX: number;
             clientY: number;
-            movementX?: number;
-            movementY?: number;
             timeStamp?: number;
             pointerType?: string;
             pressure?: number;
           }> = coalesced && coalesced.length > 0 ? coalesced : [e];
 
-          const isPointerLocked = Boolean(
-            typeof document !== 'undefined' &&
-            canvas &&
-            document.pointerLockElement === canvas
-          );
-          const gain = Math.max(0.15, Math.min(1, pointerGain));
           const activePreset = (activeDrawEl.get('penPreset') as PenPreset | undefined) || penPreset;
 
           const addedPoints: PointsFreeHand[] = [];
@@ -1261,28 +1245,8 @@ export function useCanvasPointerEvents({
             const sample = samples[i];
             if (typeof sample.clientX !== 'number' || typeof sample.clientY !== 'number') continue;
 
-            let screenX = rect ? sample.clientX - rect.left : sample.clientX;
-            let screenY = rect ? sample.clientY - rect.top : sample.clientY;
-
-            if ((isPointerLocked || gain < 1) && virtualScreenRef.current) {
-              let dx = 0;
-              let dy = 0;
-              if (isPointerLocked && typeof sample.movementX === 'number' && typeof sample.movementY === 'number') {
-                dx = sample.movementX;
-                dy = sample.movementY;
-              } else if (rawLastClientRef.current) {
-                dx = sample.clientX - rawLastClientRef.current.cx;
-                dy = sample.clientY - rawLastClientRef.current.cy;
-              }
-              rawLastClientRef.current = { cx: sample.clientX, cy: sample.clientY };
-              virtualScreenRef.current = {
-                sx: virtualScreenRef.current.sx + dx * gain,
-                sy: virtualScreenRef.current.sy + dy * gain,
-              };
-              screenX = virtualScreenRef.current.sx;
-              screenY = virtualScreenRef.current.sy;
-              virtualPenPosRef.current = [screenX, screenY];
-            }
+            const screenX = rect ? sample.clientX - rect.left : sample.clientX;
+            const screenY = rect ? sample.clientY - rect.top : sample.clientY;
 
             const [filteredSX, filteredSY] = oneEuroFilterRef.current.filter(
               screenX,
@@ -1604,7 +1568,6 @@ export function useCanvasPointerEvents({
       setIsDragging,
       isDrawing,
       stabilizerLevel,
-      pointerGain,
       penPreset,
       beginFreehandAtClient,
       canvasRef,
@@ -1927,7 +1890,6 @@ export function useCanvasPointerEvents({
     isGlideWriting,
     startGlideStroke,
     endGlideStroke,
-    virtualPenPosRef,
     resizeHandle,
     isPanningRef,
     isSpacePressedRef,
