@@ -267,6 +267,15 @@ export const KEYBINDINGS: KeybindingDef[] = [
     description: 'Pan canvas (hold and drag)',
     displayKeys: ['Space'],
   },
+  {
+    id: 'view.toggle-agent-sidebar',
+    key: '/',
+    ctrl: true,
+    action: 'view.toggleAgentSidebar',
+    category: 'View',
+    description: 'Toggle AI Canvas Agent sidebar',
+    displayKeys: ['Ctrl', '/'],
+  },
 
   // Help
   {

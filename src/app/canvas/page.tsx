@@ -28,7 +28,7 @@ import { useTextEditing } from '@/hooks/useTextEditing';
 import { useCanvasPointerEvents } from '@/hooks/useCanvasPointerEvents';
 import { useCanvasActions } from '@/hooks/useCanvasActions';
 import { useCanvasCollaboration } from '@/hooks/useCanvasCollaboration';
-import PromptInput from '@/component/PromptInput';
+import AgentSidebar from '@/component/AgentSidebar';
 import { Users, X } from 'lucide-react';
 
 export default function App() {
@@ -76,6 +76,7 @@ export default function App() {
     showWritingGuides,
     agentState,
     cancelAgent,
+    toggleAgentSidebar,
   } = useAppStore();
 
   const [isTouchDevice, setIsTouchDevice] = useState(false);
@@ -624,9 +625,10 @@ export default function App() {
         zoomCamera(-100, cx, cy);
         scheduleRender();
       },
+      'view.toggleAgentSidebar': () => toggleAgentSidebar(),
       'help.toggle': () => setIsKeybindingsOpen((prev) => !prev),
     }),
-    [actions, textEditing, selectedYElement, selectedElementIds, yElement, resetCamera, zoomCamera, scheduleRender, agentState.isWorking, cancelAgent]
+    [actions, textEditing, selectedYElement, selectedElementIds, yElement, resetCamera, zoomCamera, scheduleRender, agentState.isWorking, cancelAgent, toggleAgentSidebar]
   );
 
   useKeybindings({
@@ -1161,12 +1163,12 @@ export default function App() {
         />
       )}
 
-      {/* Agent Prompt Input */}
-      <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-[60] w-full max-w-xl px-4 pointer-events-none">
-        <div className="pointer-events-auto">
-          <PromptInput isDark={isDark} onClose={() => { }} />
-        </div>
-      </div>
+      {/* Collapsible Right-Side AI Canvas Agent Sidebar */}
+      <AgentSidebar
+        isDark={isDark}
+        isTouchDevice={isTouchDevice}
+        isCollaborating={collaboration.isCollaborating}
+      />
     </div>
   );
 }
